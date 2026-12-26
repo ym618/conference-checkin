@@ -59,7 +59,7 @@
 
 權限以伺服器端驗證為準，前端隱藏按鈕不能視為權限控管。
 
-## 4. 預計技術架構
+## 4. 技術架構
 
 - 前端：Vue 3，採手機優先的響應式介面。
 - 即時更新：優先評估 SSE（Server-Sent Events）。異動是伺服器推送至參加者的單向資料流，發布操作仍透過一般 HTTP API；相較 WebSocket，SSE 的連線模型較簡單。
@@ -68,7 +68,8 @@
 - 網路韌性：議程資料可快取；即時連線中斷時保留最後成功取得的資料，明確顯示資料更新時間及連線狀態。
 - 後端、資料庫、部署方式：實作前依可用時間及測試需求選定，並在後續架構文件記錄決策。
 
-以上是初步技術方向，不代表客戶指定技術，也不應在尚未實作前宣稱已達成效能或可靠性目標。
+詳細技術選型、選擇理由及限制請參考
+[`docs/technical-decisions.md`](docs/technical-decisions.md)。
 
 ## 5. 核心資料概念
 
@@ -91,6 +92,7 @@
 - 假設與待確認事項：[`assumptions.md`](assumptions.md)
 - 測試計畫：[`docs/test-plan.md`](docs/test-plan.md)
 - AI 協作紀錄：[`docs/ai-collaboration.md`](docs/ai-collaboration.md)
+- 技術決策：[`docs/technical-decisions.md`](docs/technical-decisions.md)
 
 ## 7. 刻意不納入第一版的範圍
 

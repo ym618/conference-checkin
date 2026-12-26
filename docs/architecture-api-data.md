@@ -1,6 +1,15 @@
 # 架構、資料模型與 API 規劃
 
-> 本文件為初步設計。實作時應依選定的後端、資料庫及部署環境更新，不代表已完成或已驗證。
+## 技術實作基礎
+
+- Backend：Node.js v26 + Express 5
+- Database：PostgreSQL（Neon）
+- Database Driver：pg
+- Realtime：SSE
+- Frontend：Vue 3 + Vuetify 3
+
+詳細技術決策請參考
+[`technical-decisions.md`](technical-decisions.md)。
 
 ## 1. 架構概觀
 
@@ -106,7 +115,11 @@ flowchart LR
 | published_by | 發布者 |
 | created_at | 發布時間 |
 
-`session_events` 是持久化事件紀錄，也是 SSE 補送依據。場次目前狀態仍以 `sessions` 及關聯資料為準。
+- `session_events` 是持久化事件紀錄，也是 SSE 補送依據。場次目前狀態仍以 `sessions` 及關聯資料為準。
+- `id` 使用 PostgreSQL BIGINT，作為遞增事件游標。
+- `payload` 使用 JSONB 儲存異動內容。
+- 異動資料與事件紀錄應在同一個資料庫交易內完成。
+- 事件成功寫入後才進行 SSE 推送。
 
 ### staff_users
 | 欄位 | 說明 |
@@ -173,7 +186,11 @@ WHERE ticket_code = :ticket_code
 - 受影響筆數為 0：再查詢票券是否存在及是否已報到，回傳「查無票券」或「已報到」。
 - 若另有報到事件表，需在同一交易中寫入，避免狀態與事件不一致。
 
-實際 SQL 語法與鎖定行為需依資料庫確認。
+PostgreSQL 使用條件式 UPDATE：
+
+- 只有 `checked_in_at IS NULL` 的資料可以被更新。
+- 透過 UPDATE 影響筆數判斷是否成功。
+- 兩個請求同時操作同一筆資料時，由資料庫負責序列化競爭寫入。
 
 ## 6. 資料與安全注意事項
 
