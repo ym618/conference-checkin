@@ -16,8 +16,8 @@
 | Build tool | Vite | 已使用 |
 | Database | Neon 託管 PostgreSQL | 已建立並成功連線 |
 | Database driver | `pg` | 已安裝並成功測試連線 |
-| Schema migration | 原生 SQL + Node.js runner | 第一份 migration 已成功執行及驗證重複執行 |
-| API | REST | 已選定，業務 API 尚未完成 |
+| Schema migration | 原生 SQL + Node.js runner | 已完成 001–004，並驗證重複執行 |
+| API | REST | 參加者及報到 API 部分完成 |
 | Realtime | Server-Sent Events（SSE） | 已選定，尚未實作 |
 | Deployment | Render（候選） | 尚未定案及驗證 |
 
@@ -79,9 +79,10 @@ Migration：
 
 目前狀態：
 
-- 已建立 `companies`、`staff_users`、`schema_migrations`。
-- 已驗證第一次 migration 成功，第二次執行會略過已套用版本。
-- 其餘業務資料表尚未建立，設計見 `database-design.md`。
+- 已建立 `companies`、`staff_users`、`attendees`、`attendee_changes`、`check_ins`。
+- 已建立 `rooms`、`speakers`、`sessions`、`session_speakers`、`session_events`。
+- 已完成 migration 001–004，並驗證第一次執行成功、第二次執行略過已套用版本。
+- 已於 Neon PostgreSQL 驗證資料表、索引、主鍵、外鍵及 CHECK constraints。
 
 注意事項：
 
@@ -203,8 +204,13 @@ DATABASE_URL=postgresql://...
 | Windows 環境可建置 | 安裝依賴、啟動前後端及 production build | 前後端已初始化；完整 build 驗證待補 |
 | Express API | 呼叫 `/api/health` | 已驗證 |
 | PostgreSQL 連線 | `npm run db:test` | 已驗證成功 |
-| Migration | `npm run db:migrate` 執行兩次 | 已驗證第一次成功、第二次略過 |
-| 報到不重複 | 同一票券重複及併發請求 | 尚未實作／測試 |
+| Migration | `npm run db:migrate` 執行兩次 | 已驗證 001–004 第一次成功、第二次略過 |
+| 參加者查詢 | 呼叫參加者搜尋及票券查詢 API | 已實作，已驗證 |
+| 更換實際出席者 | 呼叫姓名修改 API，檢查目前資料及異動紀錄 | 已實作，已驗證 |
+| 異動歷程查詢 | 測試有紀錄、無紀錄及不存在的票券 | 已實作，三種情境均已驗證 |
+| 報到不重複 | 同一票券重複及併發請求 | 已實作；首次及重複報到已驗證，併發請求測試待補 |
+| 議程資料表 | 檢查 rooms、speakers、sessions、session_speakers | Migration 已完成，資料表、索引及約束已驗證 |
+| SSE 事件持久化 | 檢查 session_events 欄位、索引及約束 | Migration 已完成，資料表結構已驗證 |
 | SSE 即時更新 | 多個瀏覽器接收異動 | 尚未實作／測試 |
 | SSE 斷線補送 | 斷線期間產生事件後重連 | 尚未實作／測試 |
 | 伺服器重啟補送 | 重啟後依資料庫事件補送 | 尚未實作／測試 |

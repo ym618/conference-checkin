@@ -180,18 +180,32 @@
 
 ### 3.10 session_events
 
-持久化記錄場次異動，供 SSE 推送與重連補送使用。
+持久化記錄場次異動，供 SSE 推送、重連補送及異動歷程查詢使用。
 
 | 欄位 | 型別 | 約束 | 說明 |
 |---|---|---|---|
 | `id` | BIGINT | PK, IDENTITY | 遞增事件 ID |
-| `event_type` | VARCHAR(50) | NOT NULL | 異動類型 |
-| `payload` | JSONB | NOT NULL | 異動內容 |
+| `session_id` | BIGINT | FK, NOT NULL | 發生異動的場次 |
+| `event_type` | VARCHAR(50) | NOT NULL, CHECK | 異動類型 |
+| `payload` | JSONB | NOT NULL, CHECK | 異動後的完整場次資料 |
+| `published_by` | BIGINT | FK, NOT NULL | 發布異動的工作人員 |
 | `created_at` | TIMESTAMPTZ | NOT NULL, DEFAULT NOW() | 事件建立時間 |
 
-事件內容可包含場次 ID、異動前後資料及發布者等資訊。
+目前允許的事件類型：
 
-事件 ID 同時作為 SSE event ID 及重連游標。場次資料更新與事件寫入必須在同一筆交易內完成。
+- `session.created`
+- `session.updated`
+- `session.cancelled`
+
+`payload` 必須是 JSON object，保存異動後的完整場次資料，供前端收到 SSE 事件後直接更新議程。
+
+索引：
+
+- `session_id`：支援查詢特定場次的異動歷程。
+- `published_by`：支援依發布者查詢異動紀錄。
+- `id`：由 Primary Key 提供索引，支援事件 ID 遞增查詢。
+
+事件 ID 同時作為 SSE event ID 及重連游標。場次資料更新與事件寫入必須在同一筆交易內完成，只有交易成功提交後才能推送 SSE。
 
 ## 4. 資料表關聯
 
@@ -206,6 +220,8 @@ erDiagram
     rooms ||--o{ sessions : hosts
     sessions ||--o{ session_speakers : has
     speakers ||--o{ session_speakers : participates
+    sessions ||--o{ session_events : generates
+    staff_users ||--o{ session_events : publishes
 ```
 
 `session_events` 是場次異動的獨立事件紀錄，與場次目前狀態分開保存。
@@ -285,11 +301,23 @@ backend/
 |---|---|
 | PostgreSQL / Neon 連線 | 已驗證 |
 | `pg` connection pool | 已建立 |
-| Migration runner | 開發中 |
-| `companies` | 待 migration |
-| `staff_users` | 待 migration |
-| 其餘業務資料表 | 待後續 migration |
-| 報到交易 | 待實作 |
-| SSE 事件持久化 | 待實作 |
+| Migration runner | 已完成並驗證 |
+| `companies` | 已建立 |
+| `staff_users` | 已建立 |
+| `attendees` | 已建立 |
+| `attendee_changes` | 已建立 |
+| `check_ins` | 已建立 |
+| `rooms` | 已建立 |
+| `speakers` | 已建立 |
+| `sessions` | 已建立 |
+| `session_speakers` | 已建立 |
+| `session_events` | 已建立 |
+| 參加者查詢及票券查詢 API | 已實作並驗證 |
+| 更換出席者及異動歷程 API | 已實作並驗證 |
+| 報到 API | 已實作，首次及重複報到已驗證 |
+| 議程查詢 API | 待實作 |
+| 場次異動發布 | 待實作 |
+| SSE 即時更新 | 待實作 |
+| SSE 斷線補送 | 待實作 |
 
 本文件描述完整設計方向；實際完成狀態以 migration、程式碼及測試結果為準。

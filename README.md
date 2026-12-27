@@ -73,8 +73,8 @@
 | Frontend | Vue 3、Vuetify 3、Vite | 已初始化，health API 串接可用 |
 | Database | Neon 託管 PostgreSQL | 已建立並成功連線 |
 | Database driver | `pg` | 已安裝並驗證連線 |
-| Migration | 原生 SQL + Node.js migration runner | 已建立第一份 migration 並驗證重複執行可略過 |
-| API | REST | 規劃中，核心業務 API 尚未完成 |
+| Migration | 原生 SQL + Node.js migration runner | 已完成 001–004，重複執行驗證成功 |
+| API | REST | 已完成參加者查詢、票券查詢、姓名修改、異動歷程及報到 API |
 | Realtime | SSE | 已選定，尚未實作 |
 | Deployment | Render（候選） | 尚未定案及驗證 |
 
@@ -111,10 +111,20 @@
 
 ### 6.1 目前資料庫實作進度
 
-- 已完成 migration：`001_create_companies_and_staff_users.sql`。
-- 已建立資料表：`companies`、`staff_users`、`schema_migrations`。
-- 已驗證 migration 第一次執行成功，第二次執行會略過已套用的 migration。
-- `attendees`、`attendee_changes`、`check_ins`、議程相關資料表仍待後續 migration 建立。
+已完成並於 Neon PostgreSQL 驗證以下 migrations：
+
+| Migration | 建立內容 | 狀態 |
+|---|---|---|
+| `001_create_companies_and_staff_users.sql` | `companies`、`staff_users` | 已完成 |
+| `002_create_attendees_and_check_ins.sql` | `attendees`、`attendee_changes`、`check_ins` | 已完成 |
+| `003_create_conference_schedule.sql` | `rooms`、`speakers`、`sessions`、`session_speakers` | 已完成 |
+| `004_create_session_events.sql` | `session_events` | 已完成 |
+
+所有 migration 均已驗證首次執行成功，重複執行時會正確略過已套用版本。
+
+目前已完成部分參加者及報到 API，並以實際資料庫操作驗證姓名修改、異動歷程及重複報到處理。
+
+議程資料庫結構已建立，但議程查詢、異動發布及 SSE 即時更新尚未實作。
 
 ## 7. API 與流程文件
 
@@ -200,8 +210,14 @@ conference-checkin/
 ├── backend/
 │   ├── database/
 │   │   └── migrations/
-│   │       └── 001_create_companies_and_staff_users.sql
+│   │       ├── 001_create_companies_and_staff_users.sql
+│   │       ├── 002_create_attendees_and_check_ins.sql
+│   │       ├── 003_create_conference_schedule.sql
+│   │       └── 004_create_session_events.sql
 │   ├── src/
+│   │   ├── routes/
+│   │   │   ├── attendees.js
+│   │   │   └── checkIns.js
 │   │   ├── db.js
 │   │   ├── migrate.js
 │   │   ├── server.js
