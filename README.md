@@ -1,138 +1,251 @@
 # Conference Check-in & Live Agenda
 
-> 狀態：需求整理與實作規劃階段  
+> 專案狀態：基礎環境與資料庫第一階段已建立；核心業務功能仍在開發中。  
 > 專案目標：為兩天、約 2,000 人、4 個會議廳的研討會，提供參加者議程查詢、即時場次異動，以及工作人員報到管理功能。
 
 ## 1. 專案背景
 
-客戶目前以 Google 表單收集報名資料，再匯出 Excel；活動現場由 8 個櫃台使用紙本名單報到。過去曾多次發生講者臨時換場，主要依靠廣播與白板通知，仍有參加者走錯廳或前往櫃台詢問。
+客戶目前以 Google 表單收集報名資料，再匯出 Excel；活動現場由 8 個櫃台使用紙本名單報到。過去曾發生講者臨時換場，主要依靠廣播與白板通知，仍有參加者走錯廳或前往櫃台詢問。
 
-本系統將紙本報到與分散的異動通知整合成一套網頁系統，優先處理現場流程的正確性、即時性及網路不穩時的可用性。
+本系統將報到資料、參加者議程及場次異動整合成一套網頁系統，優先處理現場流程的正確性、資訊即時性，以及網路不穩時的可用性。
 
-## 2. 需求定義
+## 2. 已確認需求
 
-### 2.1 客戶已確認
+### 2.1 活動與資料
 
-#### 活動與資料
 - 活動為期 2 天、4 個廳同時進行，約 40 場次、60 位講者、2,000 位參加者。
 - 報名資料來源為 Google 表單匯出的 Excel。
-- 現場可能有臨時報名，去年約 80 人。
-- 會場 Wi-Fi 在人數多時可能不穩定。
+- 現場可能有臨時報名，過往約 80 人。
+- 會場 Wi-Fi 在使用人數多時可能不穩定。
 
-#### 參加者與報到
+### 2.2 參加者與報到
+
 - 參加者報到一次後，兩天皆有效；當日離場再入場及第二天入場，都只需出示識別證，不必重新報到。
-- 同公司可以更換實際出席者，但現場必須將資料改成實際到場者姓名；不接受他人代領。
-- 預計寄送 QR Code，但必須保留姓名或手機查詢方式；同名同姓時以公司區分。
+- 同公司可以更換實際出席者；現場必須將資料改成實際到場者姓名，不接受他人代領，也不允許跨公司更換。
+- 預計提供 QR Code，亦須保留姓名或手機查詢方式；同名同姓時以公司協助辨識。
 - 不要求參加者安裝 App。
-- 參加者主要使用手機，常在移動中單手查看議程。
+- 參加者主要使用手機，可能在移動中單手查看議程。
 
-#### 場次異動
+### 2.3 場次異動
+
 - 參加者開啟議程頁面時，異動應自動出現，不需手動重新整理。
 - 離開頁面後再次開啟，必須取得最新資訊。
 - 未開啟頁面時主動推播是加分項，不是必要條件。
 - 異動類型包含換廳、時間調整、講者更換及場次取消。
 - 只有 2–3 位大會工作人員可以發布異動；講者及各廳現場人員不能自行發布。
 
-#### 工作人員
-- 櫃台人員負責查詢名單、修改實際出席者姓名、處理現場報名，不可發布場次異動。
+### 2.4 工作人員
+
+- 櫃台人員負責查詢名單、修改實際出席者姓名、處理現場報名及執行報到，不可發布場次異動。
 - 2–3 位異動發布人員同時具有報到支援權限。
 - 櫃台可能使用工作人員自己的手機或租用平板；異動發布人員主要使用手機。
 
-### 2.2 作業原始工程要求（MUST）
-1. 場次異動即時送到參加者端；說明即時機制選擇。
+## 3. 作業要求與驗收目標
+
+1. 場次異動即時送到參加者端，並說明即時機制選擇。
 2. 斷線後重新連線須補回漏掉的異動，畫面標示最後更新時間。
 3. 8 個櫃台同時作業，同一張票被兩個櫃台同時掃描只能成功一次。
-4. 工作人員一次報到流程在 3 秒內完成。
+4. 工作人員一次報到流程目標在 3 秒內完成。
 5. 參加者端手機優先、單手可操作；Chrome DevTools Slow 4G 下仍可開啟並查看議程。
-6. README 提供資料表設計、API 清單。
-7. 至少為「場次異動」及「重複報到」撰寫自動化測試。
+6. 文件提供資料表設計、API 清單、測試計畫及本機執行方式。
+7. 至少為場次異動及重複報到撰寫自動化測試。
 8. 使用 GitHub 並保留有意義的 commit 紀錄。
-9. README 記錄需求探索、假設、刻意不做的範圍、AI 協作紀錄、實際投入時間及本機執行／測試方式。
+9. 記錄需求探索、工程假設、刻意不做的範圍、AI 協作及實際投入時間。
 
-## 3. 角色與權限
+以上是驗收目標；尚未完成測試的項目不代表已達成。
 
-| 角色 | 查詢參加者 | 建立／修改報到資料 | 執行報到 | 發布場次異動 |
+## 4. 角色與權限
+
+| 角色 | 查詢參加者 | 建立／修改參加者資料 | 執行報到 | 發布場次異動 |
 |---|---:|---:|---:|---:|
-| 參加者 | 僅自己的公開議程資料 | 否 | 否 | 否 |
-| 櫃台人員 | 是 | 是 | 是 | 否 |
-| 大會異動管理人員 | 是 | 是 | 是 | 是 |
+| 參加者 | 公開議程 | 否 | 否 | 否 |
+| `staff` 櫃台人員 | 是 | 是 | 是 | 否 |
+| `admin` 大會異動管理人員 | 是 | 是 | 是 | 是 |
 
-權限以伺服器端驗證為準，前端隱藏按鈕不能視為權限控管。
+權限必須由伺服器端驗證；前端隱藏按鈕不能視為權限控管。
 
-## 4. 技術架構
+## 5. 技術架構
 
-- 前端：Vue 3，採手機優先的響應式介面。
-- 即時更新：優先評估 SSE（Server-Sent Events）。異動是伺服器推送至參加者的單向資料流，發布操作仍透過一般 HTTP API；相較 WebSocket，SSE 的連線模型較簡單。
-- 可靠性：異動持久化保存並具備遞增事件 ID；用戶端重連時依最後收到的事件 ID 補送，必要時重新取得完整議程快照。
-- 報到：由資料庫交易及唯一限制保證同一參加者只能成功報到一次，不依賴前端按鈕停用。
-- 網路韌性：議程資料可快取；即時連線中斷時保留最後成功取得的資料，明確顯示資料更新時間及連線狀態。
-- 後端、資料庫、部署方式：實作前依可用時間及測試需求選定，並在後續架構文件記錄決策。
+| 層次 | 採用技術 | 狀態 |
+|---|---|---|
+| Runtime | Node.js v26 | 已使用 |
+| Backend | Express 5 | 已初始化，health endpoint 可用 |
+| Frontend | Vue 3、Vuetify 3、Vite | 已初始化，health API 串接可用 |
+| Database | Neon 託管 PostgreSQL | 已建立並成功連線 |
+| Database driver | `pg` | 已安裝並驗證連線 |
+| Migration | 原生 SQL + Node.js migration runner | 已建立第一份 migration 並驗證重複執行可略過 |
+| API | REST | 規劃中，核心業務 API 尚未完成 |
+| Realtime | SSE | 已選定，尚未實作 |
+| Deployment | Render（候選） | 尚未定案及驗證 |
 
-詳細技術選型、選擇理由及限制請參考
-[`docs/technical-decisions.md`](docs/technical-decisions.md)。
+### 5.1 主要技術決策
 
-## 5. 核心資料概念
+- 使用 Node.js + Express 5，避免在目前 Windows 開發環境額外架設 PHP 執行環境。
+- 使用 Neon PostgreSQL，開發與 DEMO 預計共用同一個資料庫，不需在 Windows 本機安裝資料庫服務。
+- 使用 `pg` 直接執行 SQL，不使用 ORM；Schema 變更以 migration 管理。
+- 使用 Vue 3 + Vuetify 3 + Vite 建置前端。
+- 使用 SSE 傳送伺服器端場次異動。異動先寫入 PostgreSQL，成功提交後再推送；以持久化事件 ID 支援斷線補送。
+- 初版以單一 Node.js instance 為目標，不先引入 Redis 或其他訊息中介層。
 
-詳細欄位及約束見 [`docs/architecture-api-data.md`](docs/architecture-api-data.md)。
+詳細決策見 [`docs/technical-decisions.md`](docs/technical-decisions.md)。
 
-- `attendees`：實際出席者資料，包含姓名、公司、手機等必要欄位。
-- `registrations`：報名／識別證對應資料及報到狀態。
-- `sessions`：場次基本資料，包含日期、時間、會議廳及狀態。
-- `speakers`：講者資料。
-- `session_speakers`：場次與講者關聯。
-- `session_events`：場次異動事件紀錄，供即時推送及斷線補送。
-- `staff_users`：工作人員帳號與角色。
+## 6. 資料模型
 
-報到的唯一性應由資料庫約束保證；異動事件需持久化，不能只存在即時連線記憶體中。
+完整欄位與約束以 [`docs/database-design.md`](docs/database-design.md) 為準。主要資料表如下：
 
-## 6. API 與頁面規劃
+| 資料表 | 用途 |
+|---|---|
+| `companies` | 公司資料 |
+| `attendees` | 報名名額、票券及實際出席者資料 |
+| `attendee_changes` | 同公司更換實際出席者的稽核紀錄 |
+| `check_ins` | 一個名額／票券的一次性報到紀錄 |
+| `staff_users` | 工作人員帳號及角色 |
+| `rooms` | 會議廳 |
+| `speakers` | 講者 |
+| `sessions` | 場次目前狀態 |
+| `session_speakers` | 場次與講者的多對多關聯 |
+| `session_events` | 持久化場次異動事件及 SSE 補送依據 |
+| `schema_migrations` | migration runner 的執行紀錄 |
 
-- API 初步清單：[`docs/architecture-api-data.md`](docs/architecture-api-data.md)
-- 流程與頁面規劃：[`docs/flow-page-plan.md`](docs/flow-page-plan.md)
-- 假設與待確認事項：[`assumptions.md`](assumptions.md)
-- 測試計畫：[`docs/test-plan.md`](docs/test-plan.md)
+報到狀態由 `check_ins` 的唯一外鍵約束保證；同一張票券不能建立第二筆報到。場次目前狀態以 `sessions` 及其關聯資料為準，`session_events` 保存異動歷程。
+
+### 6.1 目前資料庫實作進度
+
+- 已完成 migration：`001_create_companies_and_staff_users.sql`。
+- 已建立資料表：`companies`、`staff_users`、`schema_migrations`。
+- 已驗證 migration 第一次執行成功，第二次執行會略過已套用的 migration。
+- `attendees`、`attendee_changes`、`check_ins`、議程相關資料表仍待後續 migration 建立。
+
+## 7. API 與流程文件
+
+- 架構、資料模型與 API：[`docs/architecture-api-data.md`](docs/architecture-api-data.md)
+- 資料庫欄位設計：[`docs/database-design.md`](docs/database-design.md)
+- 使用流程與頁面規劃：[`docs/flow-page-plan.md`](docs/flow-page-plan.md)
+- 客戶確認、工程假設與待釐清事項：[`assumptions.md`](assumptions.md)
+- 自動化測試與驗收：[`docs/test-plan.md`](docs/test-plan.md)
 - AI 協作紀錄：[`docs/ai-collaboration.md`](docs/ai-collaboration.md)
-- 技術決策：[`docs/technical-decisions.md`](docs/technical-decisions.md)
 
-## 7. 刻意不納入第一版的範圍
+## 8. 刻意不納入第一版的範圍
 
 - 參加者原生 App。
 - 必須安裝 App 才能接收的推播通知。
 - 講者或各廳現場人員自行發布異動。
 - 複雜的座位選擇、付款、票券轉售或退款流程。
 - 未經需求支持的社交、聊天室或個人化推薦功能。
+- 初版多 Node.js instance 的跨程序即時廣播；若部署需求改變再評估 PostgreSQL LISTEN/NOTIFY 或訊息中介層。
 
-## 8. 驗收重點
+## 9. 本機開發環境
+
+### 9.1 環境需求
+
+- Windows 10 1803 或可執行 Node.js v26 的環境。
+- Node.js v26、npm、Git。
+- Neon PostgreSQL connection string。
+- 不需要在本機安裝 PostgreSQL、PHP、Docker、WSL 或 Redis。
+
+### 9.2 設定環境變數
+
+在 `backend/` 目錄下，複製 `.env.example` 為 `.env`，並填入 Neon 提供的連線字串：
+
+```dotenv
+DATABASE_URL=postgresql://...
+PORT=3000
+```
+
+`.env` 不可提交 Git；只提交不含機密的 `.env.example`。
+
+### 9.3 安裝與啟動 Backend
+
+```bash
+cd backend
+npm install
+npm run db:test
+npm run db:migrate
+npm run dev
+```
+
+- `npm run db:test`：測試 PostgreSQL 連線。
+- `npm run db:migrate`：執行尚未套用的 SQL migration。
+- `npm run dev`：使用 Node.js watch mode 啟動 Express。
+- `npm start`：以一般模式啟動 Express。
+
+Backend 預設使用 `http://localhost:3000`。
+
+### 9.4 安裝與啟動 Frontend
+
+另開終端機：
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Vite 開發伺服器會將 `/api` 請求 proxy 至 `http://localhost:3000`。以前端顯示 API health check 成功，可確認前後端基本連線。
+
+### 9.5 目前可執行的驗證
+
+```bash
+cd backend
+npm run db:test
+npm run db:migrate
+```
+
+目前已驗證 PostgreSQL 連線及 migration 執行／重複執行行為。核心報到、場次異動、SSE 與自動化測試尚未完成，因此目前沒有可宣稱通過的業務功能測試指令。
+
+## 10. 專案目錄
+
+```text
+conference-checkin/
+├── backend/
+│   ├── database/
+│   │   └── migrations/
+│   │       └── 001_create_companies_and_staff_users.sql
+│   ├── src/
+│   │   ├── db.js
+│   │   ├── migrate.js
+│   │   ├── server.js
+│   │   └── test-db.js
+│   ├── .env                  # 本機機密，不提交 Git
+│   ├── .env.example
+│   ├── package.json
+│   └── package-lock.json
+├── frontend/
+│   ├── public/
+│   ├── src/
+│   │   ├── App.vue
+│   │   ├── main.js
+│   │   └── style.css
+│   ├── vite.config.js
+│   ├── package.json
+│   └── package-lock.json
+├── docs/
+│   ├── ai-collaboration.md
+│   ├── architecture-api-data.md
+│   ├── database-design.md
+│   ├── flow-page-plan.md
+│   ├── technical-decisions.md
+│   └── test-plan.md
+├── assumptions.md
+├── README.md
+└── .gitignore
+```
+
+## 11. 驗收重點
 
 - 同一張識別證由兩個櫃台同時報到時，只有一筆成功。
-- 報到成功後，第二次報到會得到明確且可理解的結果，不會重複建立紀錄。
-- 非異動管理人員呼叫異動發布 API 時，伺服器拒絕操作。
-- 參加者開啟議程期間，異動能自動反映。
-- 網路中斷後重新連線，能補回中斷期間的異動；若事件游標已失效，能重新取得完整最新議程。
-- Slow 4G 下仍能載入議程主要內容，且畫面能辨識資料是否為最新。
-- 報到流程以測試及實際操作量測，確認符合 3 秒目標。
+- 重複報到會得到明確結果，不會重複建立紀錄。
+- 非 `admin` 呼叫場次異動發布 API 時，伺服器拒絕操作。
+- 參加者開啟議程期間，場次異動能自動反映。
+- 網路中斷後重新連線，能補回中斷期間的異動；若事件游標失效，能重新取得完整最新議程。
+- Slow 4G 下仍能載入議程主要內容，並辨識資料是否為最新。
+- 報到流程以自動化測試及實際操作量測，確認是否符合 3 秒目標。
 
-## 9. 作業時程與投入時間
-
-原始作業預期投入約 8–12 小時，請以實際投入時間為準，不需為符合預期而低報或高報。
-
-## 10. 本機執行與測試
-
-> 尚待專案初始化後補齊實際指令。
-
-- 安裝依賴：`[待補]`
-- 啟動開發環境：`[待補]`
-- 執行自動化測試：`[待補]`
-- 測試資料／管理員帳號：`[待補，勿提交正式密碼]`
-
-## 11. AI 協作與實際投入時間
-
-AI 使用及人工審查紀錄見 [`docs/ai-collaboration.md`](docs/ai-collaboration.md)。請只記錄實際發生的使用情況，不要預先填寫尚未發生的錯誤或成果。
+## 12. 作業資訊（完成後補齊）
 
 - 實際投入時間：`[完成後填寫]`
 - 可操作網址：`[部署後填寫]`
-- GitHub Repo：`[建立後填寫]`
+- GitHub Repository：`[填入 Repo URL]`
+- 部署平台：`[確認後填寫]`
 
-## 12. 文件維護原則
-
-客戶已確認事項、工程假設及技術決策分開記錄。若實作過程發現需求衝突，先記錄影響與暫定處理方式，不將推測當成客戶承諾。
+AI 使用及人工審查紀錄見 [`docs/ai-collaboration.md`](docs/ai-collaboration.md)。只記錄實際發生的使用情況，不預先填寫尚未發生的錯誤或成果。
