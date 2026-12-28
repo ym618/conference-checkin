@@ -1,6 +1,6 @@
 # Conference Check-in & Live Agenda
 
-> 專案狀態：基礎環境與資料庫第一階段已建立；核心業務功能仍在開發中。  
+> 專案狀態：Backend 基礎 API、參加者報到、場次異動發布及 SSE 即時更新與斷線補送已完成初步實作及手動驗證；Frontend 業務介面、登入驗證、自動化測試及部署仍待完成。
 > 專案目標：為兩天、約 2,000 人、4 個會議廳的研討會，提供參加者議程查詢、即時場次異動，以及工作人員報到管理功能。
 
 ## 1. 專案背景
@@ -69,13 +69,13 @@
 | 層次 | 採用技術 | 狀態 |
 |---|---|---|
 | Runtime | Node.js v26 | 已使用 |
-| Backend | Express 5 | 已初始化，health endpoint 可用 |
-| Frontend | Vue 3、Vuetify 3、Vite | 已初始化，health API 串接可用 |
+| Backend | Express 5 | 已實作 |
+| Frontend | Vue 3、Vuetify 3、Vite | 已初始化，業務介面尚待實作 |
 | Database | Neon 託管 PostgreSQL | 已建立並成功連線 |
-| Database driver | `pg` | 已安裝並驗證連線 |
-| Migration | 原生 SQL + Node.js migration runner | 已完成 001–004，重複執行驗證成功 |
-| API | REST | 已完成參加者查詢、票券查詢、姓名修改、異動歷程及報到 API |
-| Realtime | SSE | 已選定，尚未實作 |
+| Database driver | `pg` | 已使用 |
+| Migration | 原生 SQL + Node.js migration runner | 004 份 migration 已執行及驗證 |
+| API | REST | 參加者、報到及場次 API 已實作並手動驗證 |
+| Realtime | Server-Sent Events（SSE） | 已實作即時推送及斷線補送，手動測試通過 |
 | Deployment | Render（候選） | 尚未定案及驗證 |
 
 ### 5.1 主要技術決策
@@ -111,20 +111,18 @@
 
 ### 6.1 目前資料庫實作進度
 
-已完成並於 Neon PostgreSQL 驗證以下 migrations：
+已建立並執行以下 migration：
 
-| Migration | 建立內容 | 狀態 |
+| Migration | 建立資料表 | 狀態 |
 |---|---|---|
-| `001_create_companies_and_staff_users.sql` | `companies`、`staff_users` | 已完成 |
-| `002_create_attendees_and_check_ins.sql` | `attendees`、`attendee_changes`、`check_ins` | 已完成 |
-| `003_create_conference_schedule.sql` | `rooms`、`speakers`、`sessions`、`session_speakers` | 已完成 |
-| `004_create_session_events.sql` | `session_events` | 已完成 |
+| `001_create_companies_and_staff_users.sql` | `companies`、`staff_users` | 已執行及驗證 |
+| `002_create_attendees_and_check_ins.sql` | `attendees`、`attendee_changes`、`check_ins` | 已執行及驗證 |
+| `003_create_conference_schedule.sql` | `rooms`、`speakers`、`sessions`、`session_speakers` | 已執行及驗證 |
+| `004_create_session_events.sql` | `session_events` | 已執行及驗證 |
 
-所有 migration 均已驗證首次執行成功，重複執行時會正確略過已套用版本。
+另外建立 `schema_migrations`，記錄已執行的 migration。
 
-目前已完成部分參加者及報到 API，並以實際資料庫操作驗證姓名修改、異動歷程及重複報到處理。
-
-議程資料庫結構已建立，但議程查詢、異動發布及 SSE 即時更新尚未實作。
+Migration runner 已驗證首次執行成功，重複執行會略過已套用的版本。
 
 ## 7. API 與流程文件
 
@@ -195,13 +193,26 @@ Vite 開發伺服器會將 `/api` 請求 proxy 至 `http://localhost:3000`。以
 
 ### 9.5 目前可執行的驗證
 
+Backend：
+
 ```bash
 cd backend
 npm run db:test
 npm run db:migrate
+npm run dev
 ```
 
-目前已驗證 PostgreSQL 連線及 migration 執行／重複執行行為。核心報到、場次異動、SSE 與自動化測試尚未完成，因此目前沒有可宣稱通過的業務功能測試指令。
+目前已完成並手動驗證：
+- PostgreSQL 連線及 migration 執行。
+- 參加者搜尋、票券查詢及更換實際出席者。
+- 更換出席者歷程查詢。
+- 報到成功、重複報到及報到狀態查詢。
+- 議程查詢及日期、會議室篩選。
+- 新增、修改及取消場次。
+- admin 與 staff 的場次異動權限區分。
+- SSE 即時推送 session.created、session.updated、session.cancelled。
+- SSE 使用 Last-Event-ID 進行斷線補送及非法游標驗證。
+以上為目前已執行的手動驗證，不代表已具備自動化測試或完整併發測試。
 
 ## 10. 專案目錄
 

@@ -1,6 +1,6 @@
 # 架構、資料模型與 API 規劃
 
-> 本文件描述目前採用的系統架構與業務 API 設計。資料庫欄位細節以 [`database-design.md`](database-design.md) 為準。除已明確標示已完成的基礎 API 外，其餘均為規劃，不能視為已實作。
+> 本文件描述目前採用的系統架構、資料模型及業務 API 設計。資料庫欄位細節以 [`database-design.md`](database-design.md) 為準。本文會區分已完成的後端實作與尚未完成的規劃，避免將規劃內容視為已實作功能。
 
 ## 1. 架構概觀
 
@@ -9,17 +9,20 @@ flowchart LR
     P[參加者手機瀏覽器] -->|HTTPS：讀取議程| API[Express API]
     API -->|議程快照| P
     P <-->|SSE：場次異動| API
-    S[工作人員手機／平板] -->|HTTPS：登入、查詢、報到、發布異動| API
+    S[工作人員手機／平板] -->|HTTPS：查詢、報到、發布異動| API
     API --> DB[(Neon PostgreSQL)]
-    X[Excel 匯入資料] -->|匯入流程| API
+    X[Excel 匯入資料] -.->|預計匯入流程| API
 ```
 
 ### 1.1 元件責任
 
-- **Frontend**：Vue 3 + Vuetify 3，提供參加者議程及工作人員操作介面。
-- **Backend**：Node.js + Express 5，處理 REST API、登入驗證、角色權限、資料交易及 SSE。
+- **Frontend**：Vue 3 + Vuetify 3，預計提供參加者議程及工作人員操作介面；目前已完成基礎專案初始化，業務介面尚未實作。
+- **Backend**：Node.js + Express 5，處理 REST API、資料交易、角色權限檢查及 SSE。
 - **Database**：Neon PostgreSQL，保存參加者、票券、報到、工作人員、議程及異動事件。
-- **SSE**：由 Backend 將已持久化的場次異動推送至參加者瀏覽器。
+- **SSE**：由 Backend 讀取 PostgreSQL 中已持久化的場次異動事件，提供即時更新及斷線補送。
+- **Excel 匯入**：預計提供報名資料匯入流程，目前尚未實作。
+
+目前後端已完成參加者查詢、姓名更換、報到、議程查詢、場次異動發布及 SSE 串流等基礎 API，並已進行手動測試。正式登入驗證、前端業務介面、自動化測試及部署仍待完成。
 
 ## 2. 即時機制：SSE
 
@@ -29,33 +32,76 @@ flowchart LR
 
 ### 2.2 初次載入及連線
 
-1. 前端呼叫 `GET /api/agenda` 取得完整議程快照。
-2. 回應包含快照資料及建立快照時的最新事件 ID。
-3. 前端以 `EventSource` 連線至 `GET /api/agenda/events?after={eventId}`。
-4. 後端依游標送出之後的事件，並維持連線以推送新事件。
+目前預計採用議程快照搭配 SSE 的方式提供參加者即時更新。
+
+目前已實作：
+
+1. 前端可透過 `GET /api/sessions` 取得議程資料，支援日期及會議室篩選。
+2. SSE 使用 `GET /api/sessions/events` 建立連線。
+3. 初次連線未提供 `Last-Event-ID` 時，後端從事件 ID `0` 開始重播已保存的事件。
+4. 後端維持 SSE 連線，並定期檢查資料庫是否有新事件。
+
+尚未實作：
+
+- 前端 `EventSource` 連線及事件處理。
+- 議程快照與 SSE 連線游標的一致性銜接。
+- 透過單一 API 同時取得議程快照及其對應事件游標。
 
 ### 2.3 異動發布
 
+目前已實作的流程：
+
 1. `admin` 呼叫場次異動 API。
-2. Backend 驗證登入狀態、角色及輸入資料。
+2. Backend 驗證工作人員帳號及角色，並驗證輸入資料。
 3. 在同一個 PostgreSQL transaction 中更新 `sessions`／`session_speakers`，並新增 `session_events`。
-4. Transaction commit 成功後，Backend 將事件推送給目前連線的參加者。
-5. 若 transaction 失敗，不得推送未成功保存的事件。
+4. 發布交易取得共同的 transaction-level advisory lock，確保事件 ID 順序與交易提交順序一致。
+5. Transaction commit 成功後，SSE polling 機制即可讀取新事件並傳送給連線中的參加者。
+6. 若 transaction 失敗，場次資料及事件紀錄都會 rollback，不會產生未成功保存的事件。
+
+目前場次事件類型：
+
+- `session.created`
+- `session.updated`
+- `session.cancelled`
+
+事件 payload 保存異動後的完整場次 snapshot，包含場次資料、會議室及講者資訊。
+
+目前實作使用以下 advisory lock：
+
+```sql
+SELECT pg_advisory_xact_lock(20261228, 1);
+```
+
+所有場次新增、修改及取消交易均使用同一把 lock，並持有至 transaction 結束。
 
 ### 2.4 斷線補送
+
+目前已實作：
 
 - 每個 SSE event 使用 `session_events.id` 作為持久化事件 ID。
 - 瀏覽器自動重連時會帶上 `Last-Event-ID`。
 - 後端依事件 ID 順序補送尚未收到的事件。
-- 初次連線可使用 `after` query parameter 指定議程快照的游標。
-- 若游標無效、事件已超出保留範圍或無法確認事件連續性，回傳需要重新同步的訊號，由前端重新取得完整議程快照。
-- 前端應依事件 ID 去重，避免重連或補送時重複套用。
+- `Last-Event-ID` 必須是有效的非負 BIGINT，否則回傳 HTTP 400 `INVALID_LAST_EVENT_ID`。
+- 每個 SSE client 維護自己的事件游標。
+- 後端每秒查詢 PostgreSQL，依各 client 的游標傳送尚未收到的事件。
+- 每 15 秒傳送 heartbeat，維持連線。
+- client disconnect 時會清除連線及相關資源。
+
+目前尚未實作：
+
+- 前端依事件 ID 去重及套用事件。
+- 事件游標失效時重新取得完整議程快照的流程。
+- 事件保留期限及過期游標處理策略。
+
+目前沒有提供 `after` query parameter；初次連線及自動重連均使用 `Last-Event-ID` 機制。初次連線未提供該 header 時，會從 ID `0` 開始重播歷史事件。
 
 ### 2.5 風險與替代方案
 
 - SSE 需要部署環境允許長連線，需確認反向代理 buffering、timeout 與連線數設定。
 - 伺服器必須處理 client disconnect 及 heartbeat。
-- 初版以單一 Node.js instance 為目標；程序內連線集合只負責即時廣播，不是事件的唯一儲存來源。
+- 初版以單一 Node.js instance 為目標；程序內連線集合只負責管理 SSE clients，不是事件的唯一儲存來源。
+- 事件資料持久化於 PostgreSQL，因此即使 SSE client 暫時斷線，仍可依事件 ID 補送。
+- 目前透過 polling 取得新事件，尚未使用 PostgreSQL LISTEN/NOTIFY。
 - 若未來改成多 instance，需評估 PostgreSQL LISTEN/NOTIFY 或訊息中介層。
 - 若部署平台不適合 SSE，可改用具事件游標的輪詢方案；不可只查最新一筆而漏掉中間異動。
 
@@ -69,13 +115,15 @@ flowchart LR
 | `attendees` | 一個報名名額及其票券、實際出席者資料 | `company_id` 參照 `companies`；`ticket_code` UNIQUE |
 | `attendee_changes` | 記錄同公司更換實際出席者 | 參照 `attendees` 及執行操作的 `staff_users` |
 | `check_ins` | 保存一次性報到結果 | `attendee_id` UNIQUE，確保一個名額最多報到一次 |
-| `staff_users` | 工作人員登入及角色 | `username` UNIQUE；`role` 為 `admin` 或 `staff` |
+| `staff_users` | 工作人員帳號及角色 | `username` UNIQUE；`role` 為 `admin` 或 `staff` |
 | `rooms` | 會議廳資料 | 場次參照會議廳 |
 | `speakers` | 講者資料 | 與場次透過 `session_speakers` 關聯 |
 | `sessions` | 場次目前狀態 | 參照 `rooms`；取消以 `status` 表示 |
 | `session_speakers` | 場次與講者多對多關聯 | 複合主鍵 `(session_id, speaker_id)` |
-| `session_events` | 持久化場次異動事件 | `id` 為遞增事件游標；`payload` 保存事件內容 |
+| `session_events` | 持久化場次異動事件 | `id` 為遞增事件游標；`payload` 保存完整場次 snapshot |
 | `schema_migrations` | Migration 執行紀錄 | 以 migration filename 作為版本識別 |
+
+Migration 001～004 已完成，主要資料表、索引及約束已建立並經過資料庫檢查。
 
 ### 3.1 報名名額與實際出席者
 
@@ -88,6 +136,8 @@ flowchart LR
 
 同公司更換實際出席者時，保留 `attendees.id`、`company_id` 及 `ticket_code`，更新實際出席者資料，並新增 `attendee_changes` 稽核紀錄。不得將票券轉給其他公司。
 
+目前已實作姓名更換 API，並手動驗證原始姓名、目前姓名及更換歷程均正確保存。
+
 ### 3.2 報到
 
 `check_ins` 保存報到成功紀錄，不將報到狀態放在 `attendees` 或建立多筆報到事件取代唯一狀態。
@@ -97,58 +147,102 @@ flowchart LR
 - 第二次及併發報到不得建立第二筆紀錄。
 - 活動兩天共用同一筆報到紀錄，不按日重置。
 
+目前已實作報到 API，使用 `INSERT ... ON CONFLICT DO NOTHING` 處理重複報到，並已手動驗證首次報到成功及重複報到回應。真正的併發請求測試尚未完成。
+
 ### 3.3 工作人員角色
 
 - `staff`：查詢參加者、修改實際出席者、建立現場報名及執行報到。
 - `admin`：具有 `staff` 的全部權限，另可發布場次異動及查閱異動歷程。
 - 所有權限都必須在 API 端驗證。
 
+目前已建立 `staff_users` 及角色欄位，場次異動 API 已實作 `admin` 權限檢查。
+
+正式登入及身分驗證尚未實作。目前部分 API 暫時由 request body 傳入 `staffUserId`，僅供開發及測試使用，不能視為正式的身分驗證機制。正式部署前必須加入登入驗證，並由後端從已驗證的使用者身分取得工作人員 ID，不可信任 client 傳入的 ID。
+
 ### 3.4 場次事件
 
-`session_events` 是持久化事件紀錄，也是 SSE 斷線補送依據。場次目前狀態仍以 `sessions` 及其關聯資料為準。事件 ID 必須可排序且持久化；事件 payload 至少包含受影響場次及異動前後必要資訊。
+`session_events` 是持久化事件紀錄，也是 SSE 斷線補送依據。場次目前狀態仍以 `sessions` 及其關聯資料為準。
 
-## 4. API 規劃
+- `session_events.id` 使用遞增 BIGINT identity，作為 SSE event ID。
+- `event_type` 限定 `session.created`、`session.updated` 及 `session.cancelled`。
+- `payload` 使用 JSONB，保存異動後的完整場次 snapshot。
+- `session_id` 及 `published_by` 分別參照場次及發布者。
+- 事件資料與場次更新在同一個 transaction 中完成。
+- 場次異動交易使用共同 advisory lock，避免事件 ID 順序與 transaction commit 順序不一致。
 
-以下為第一版 REST API 草案。路徑可依實作微調，但角色權限及資料語意應保持一致。
+目前已完成事件建立、持久化、SSE 推送及斷線補送的手動測試。
 
-### 4.1 公開議程
+## 4. API 規劃與實作狀態
 
-| Method | Endpoint | 說明 |
-|---|---|---|
-| GET | `/api/agenda` | 取得完整議程快照，包含最新事件游標 |
-| GET | `/api/agenda/events` | SSE 即時異動串流；初次連線可使用 `after`，自動重連使用 `Last-Event-ID` |
-| GET | `/api/sessions/:id` | 取得單一場次資料（若頁面需要） |
+以下列出目前已實作的 API，以及尚未完成的規劃。正式登入後，工作人員 API 的身分識別及路徑仍可能調整。
+
+### 4.1 公開議程及 SSE
+
+| Method | Endpoint | 狀態 | 說明 |
+|---|---|---|---|
+| GET | `/api/sessions` | 已實作 | 取得議程資料，支援 `date`、`roomId` 篩選 |
+| GET | `/api/sessions/events` | 已實作 | SSE 即時異動串流，支援 `Last-Event-ID` |
+| GET | `/api/sessions/:id` | 尚未實作 | 取得單一場次資料（若頁面需要） |
+
+`GET /api/sessions` 回傳場次、會議室及講者資料，日期篩選使用 `Asia/Taipei` 當地日期。
+
+`GET /api/sessions/events` 使用 `Last-Event-ID` 作為補送游標；初次連線沒有 header 時，從 ID `0` 開始重播事件。
 
 ### 4.2 工作人員登入
 
-| Method | Endpoint | 權限 | 說明 |
-|---|---|---|---|
-| POST | `/api/staff/login` | 公開 | 工作人員登入 |
-| POST | `/api/staff/logout` | 已登入 | 登出 |
-| GET | `/api/staff/me` | 已登入 | 取得目前登入者及角色 |
+| Method | Endpoint | 權限 | 狀態 | 說明 |
+|---|---|---|---|---|
+| POST | `/api/staff/login` | 公開 | 尚未實作 | 工作人員登入 |
+| POST | `/api/staff/logout` | 已登入 | 尚未實作 | 登出 |
+| GET | `/api/staff/me` | 已登入 | 尚未實作 | 取得目前登入者及角色 |
+
+正式登入及驗證機制尚未完成。目前後端部分操作 API 暫時使用 `staffUserId` 識別操作人員。
 
 ### 4.3 參加者查詢與報到
 
+目前已實作的路徑：
+
+| Method | Endpoint | 狀態 | 說明 |
+|---|---|---|---|
+| GET | `/api/attendees` | 已實作 | 搜尋參加者，使用 `q` 查詢姓名、原始姓名、電話、票券編號及公司名稱 |
+| GET | `/api/attendees/:ticketCode` | 已實作 | 依票券識別碼查詢名額及報到狀態 |
+| PATCH | `/api/attendees/:ticketCode/name` | 已實作 | 更新實際出席者姓名並新增更換紀錄 |
+| GET | `/api/attendees/:ticketCode/changes` | 已實作 | 查閱姓名更換歷程 |
+| POST | `/api/check-ins` | 已實作 | 執行報到，使用資料庫唯一限制處理重複報到 |
+
+尚未實作的規劃：
+
 | Method | Endpoint | 權限 | 說明 |
 |---|---|---|---|
-| GET | `/api/staff/attendees?query=` | `staff`、`admin` | 依姓名或手機查詢，結果提供公司辨識 |
-| GET | `/api/staff/tickets/:ticketCode` | `staff`、`admin` | 依票券識別碼查詢名額及報到狀態 |
-| POST | `/api/staff/check-ins` | `staff`、`admin` | 執行報到；由資料庫唯一限制處理重複及併發 |
-| POST | `/api/staff/attendees` | `staff`、`admin` | 建立現場報名名額及票券資料 |
-| PATCH | `/api/staff/attendees/:id` | `staff`、`admin` | 更新實際出席者資料，並寫入更換紀錄 |
+| POST | `/api/attendees` | `staff`、`admin` | 建立現場報名名額及票券資料 |
+
+目前已實作的參加者及報到 API 尚未接上正式登入驗證；正式權限控制應在登入機制完成後整合。
 
 ### 4.4 場次異動（僅 admin）
 
+目前已實作的路徑：
+
+| Method | Endpoint | 狀態 | 說明 |
+|---|---|---|---|
+| POST | `/api/sessions` | 已實作 | 新增場次並建立 `session.created` 事件 |
+| PATCH | `/api/sessions/:id` | 已實作 | 修改場次並建立 `session.updated` 事件 |
+| POST | `/api/sessions/:id/cancel` | 已實作 | 取消場次並建立 `session.cancelled` 事件 |
+
+目前 API 已實作 `admin` 角色檢查，`staff` 無法發布場次異動。已手動驗證新增、修改、取消、重複取消及權限拒絕等情境。
+
+尚未實作：
+
 | Method | Endpoint | 權限 | 說明 |
 |---|---|---|---|
-| POST | `/api/staff/sessions/:id/changes` | `admin` | 發布場次異動；更新目前狀態並新增持久化事件 |
-| GET | `/api/staff/session-events` | `admin` | 查閱已發布異動歷程 |
+| GET | `/api/sessions/events/history` | `admin` | 查閱已發布異動歷程的獨立查詢 API |
+
+目前事件資料可由資料庫查詢，SSE API 則提供事件串流；尚未提供獨立的工作人員異動歷程查詢介面。
 
 ## 5. 報到 API 的競爭控制
 
 不可採用「先查詢未報到，再由應用程式直接寫入」而沒有資料庫競爭控制的做法。
 
-建議以單一 INSERT 搭配 `UNIQUE(attendee_id)`：
+目前實作以單一 INSERT 搭配 `UNIQUE(attendee_id)`：
 
 ```sql
 INSERT INTO check_ins (attendee_id, checked_in_by)
@@ -164,13 +258,16 @@ RETURNING id, attendee_id, checked_in_at, checked_in_by;
 - 不同票券可同時報到。
 - 若還需寫入其他稽核資料，應在同一 transaction 完成。
 
+目前已完成首次報到及重複報到的手動測試；併發請求測試尚未完成。
+
 ## 6. 安全與資料處理
 
 - QR Code 不應直接包含姓名、手機等個資。
-- 工作人員查詢、報到及資料修改 API 必須要求登入。
+- 工作人員查詢、報到及資料修改 API 必須要求登入；目前正式登入驗證尚未實作。
+- 目前部分 API 使用 request body 傳入 `staffUserId`，僅為開發階段暫時方案，正式部署前必須改由已驗證的使用者身分取得。
 - 搜尋結果只回傳櫃台辨識所需欄位。
 - 密碼需使用適當的單向雜湊，不可明文儲存。
 - 場次異動發布權限必須由後端檢查，不能只依賴前端顯示控制。
-- 匯入 Excel 時需驗證欄位、格式及重複資料，並回報匯入結果。
+- 匯入 Excel 時需驗證欄位、格式及重複資料，並回報匯入結果；目前尚未實作。
 - 資料庫查詢使用 parameterized query，不可直接串接使用者輸入。
 - 時間欄位使用明確時區策略；資料庫保存 `TIMESTAMPTZ`，活動畫面以台灣時間顯示。

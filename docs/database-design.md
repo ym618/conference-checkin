@@ -1,8 +1,8 @@
 # Database Design
 
-> 狀態：初步資料模型設計，依實作逐步驗證  
-> Database：PostgreSQL（Neon）  
-> Driver：Node.js `pg`  
+> 狀態：實作基線（Implementation baseline），主要資料表及約束已完成驗證
+> Database：PostgreSQL（Neon）
+> Driver：Node.js `pg`
 > Migration：原生 SQL
 
 ## 1. 設計原則
@@ -16,11 +16,11 @@
 - 報到一次後，兩天活動期間皆有效，不追蹤每日進出場紀錄。
 - 同一張票券只能成功報到一次，由 PostgreSQL 約束及交易保證。
 - 場次異動必須持久化，作為 SSE 即時推送及斷線補送的依據。
-- 工作人員權限由後端驗證，不依賴前端控制。
+- 工作人員角色及權限由後端檢查；目前尚未實作正式登入驗證，工作人員 ID 暫時由 API request body 傳入，僅供開發及測試使用。
 
 ## 2. 資料表總覽
 
-第一版規劃 10 張主要資料表：
+第一版建立 10 張主要資料表：
 
 | 資料表 | 用途 |
 |---|---|
@@ -112,7 +112,7 @@
 
 ### 3.5 staff_users
 
-工作人員登入帳號。
+工作人員帳號及角色。
 
 | 欄位 | 型別 | 約束 | 說明 |
 |---|---|---|---|
@@ -129,6 +129,8 @@
 - `staff`：查詢、修改報到資料、執行報到，不可發布場次異動。
 
 初版不開放公開註冊。帳號由管理流程建立，不在 migration 中寫入明文密碼或假管理員帳號。
+
+目前 API 已有角色檢查，但尚未實作正式登入驗證。`staffUserId` 暫時由 request body 傳入，不能視為正式安全機制。正式部署前必須加入登入驗證，並由後端根據已驗證的身分取得工作人員 ID。
 
 ### 3.6 rooms
 
@@ -167,6 +169,8 @@
 
 活動時間以明確時區儲存，前端顯示使用台灣時間。
 
+場次更新時由 API 明確設定 `updated_at`，不依賴資料庫自動更新。
+
 ### 3.9 session_speakers
 
 場次與講者的多對多關聯。
@@ -177,6 +181,8 @@
 | `speaker_id` | BIGINT | PK, FK | 講者 ID |
 
 使用 `(session_id, speaker_id)` 複合主鍵，避免同一講者重複掛在同一場次。
+
+外鍵使用 `ON DELETE CASCADE`，刪除場次或講者時會一併刪除對應關聯紀錄。
 
 ### 3.10 session_events
 
@@ -197,13 +203,19 @@
 - `session.updated`
 - `session.cancelled`
 
-`payload` 必須是 JSON object，保存異動後的完整場次資料，供前端收到 SSE 事件後直接更新議程。
+約束：
+
+- `event_type` 透過 CHECK 限制為上述三種事件。
+- `payload` 透過 `jsonb_typeof(payload) = 'object'` 確保內容為 JSON object。
+- `session_id` 與 `published_by` 均有外鍵約束。
+
+`payload` 保存異動後的完整場次 snapshot，包含場次資料、會議廳及講者資訊，供前端收到 SSE 事件後更新議程。
 
 索引：
 
-- `session_id`：支援查詢特定場次的異動歷程。
-- `published_by`：支援依發布者查詢異動紀錄。
-- `id`：由 Primary Key 提供索引，支援事件 ID 遞增查詢。
+- Primary Key `id`：支援依事件 ID 遞增查詢及 SSE 重連補送。
+- `idx_session_events_session_id`：支援查詢特定場次的異動歷程。
+- `idx_session_events_published_by`：支援依發布者查詢異動紀錄。
 
 事件 ID 同時作為 SSE event ID 及重連游標。場次資料更新與事件寫入必須在同一筆交易內完成，只有交易成功提交後才能推送 SSE。
 
@@ -226,6 +238,8 @@ erDiagram
 
 `session_events` 是場次異動的獨立事件紀錄，與場次目前狀態分開保存。
 
+目前 `session_events` 沒有設定 `ON DELETE CASCADE`，避免刪除場次時連帶刪除事件歷程。
+
 ## 5. 關鍵交易與一致性
 
 ### 5.1 報到
@@ -239,7 +253,7 @@ erDiagram
 5. 若發生唯一限制衝突，回傳已報到。
 6. 若票券不存在，回傳查無票券。
 
-建議使用 `INSERT ... ON CONFLICT DO NOTHING RETURNING`，避免先查詢再寫入所造成的競爭條件。
+使用 `INSERT ... ON CONFLICT DO NOTHING RETURNING`，避免先查詢再寫入所造成的競爭條件。
 
 ### 5.2 更換出席者
 
@@ -255,10 +269,21 @@ erDiagram
 
 1. 驗證工作人員為 `admin`。
 2. 開始資料庫交易。
-3. 更新 `sessions` 或相關講者關聯。
-4. 新增 `session_events`。
-5. Commit 成功後才推送 SSE。
-6. 伺服器重新啟動後，仍可從資料庫讀取事件補送。
+3. 取得共同的 transaction-level advisory lock。
+4. 更新 `sessions` 或相關講者關聯。
+5. 查詢異動後的完整場次 snapshot。
+6. 新增 `session_events`。
+7. Commit 成功後才允許 SSE polling 讀取並推送事件。
+
+所有場次發布交易使用相同的 advisory lock：
+
+```sql
+SELECT pg_advisory_xact_lock(20261228, 1);
+```
+
+這個 lock 用來確保場次發布交易依序完成，避免 PostgreSQL identity event ID 的產生順序與 transaction commit 順序不一致，導致 SSE client 推進游標後漏掉較晚提交的事件。
+
+場次資料更新與事件寫入必須在同一筆 transaction 中完成，避免資料已更新但事件沒有寫入，或事件已寫入但資料更新失敗。
 
 ## 6. Migration 管理
 
@@ -283,17 +308,47 @@ backend/
 
 每個 migration 必須在 transaction 中執行，只有 SQL 成功且版本紀錄寫入後才算完成。已執行的 migration 不重複執行；不自動執行 down migration。
 
+目前 migration 狀態：
+
+| Migration | 建立資料表 | 狀態 |
+|---|---|---|
+| 001 | `companies`、`staff_users` | 已完成並驗證 |
+| 002 | `attendees`、`attendee_changes`、`check_ins` | 已完成並驗證 |
+| 003 | `rooms`、`speakers`、`sessions`、`session_speakers` | 已完成並驗證 |
+| 004 | `session_events` | 已完成並驗證 |
+
 ## 7. 索引與約束原則
 
-- `attendees.ticket_code`：UNIQUE。
-- `check_ins.attendee_id`：UNIQUE。
-- `staff_users.username`：UNIQUE。
-- `session_speakers`：複合主鍵。
-- `sessions.starts_at`：索引，支援議程時間排序。
-- `attendees.name`、`attendees.phone`：依實際查詢需求建立索引。
-- 所有外鍵應明確定義，避免留下孤兒資料。
+目前主要 UNIQUE、PRIMARY KEY 及索引如下：
 
-索引以實際 SQL migration 為準，避免未經查詢需求驗證而過度建立。
+- `companies.id`：Primary Key。
+- `attendees.id`：Primary Key。
+- `attendees.ticket_code`：UNIQUE。
+- `attendee_changes.id`：Primary Key。
+- `check_ins.id`：Primary Key。
+- `check_ins.attendee_id`：UNIQUE。
+- `staff_users.id`：Primary Key。
+- `staff_users.username`：UNIQUE。
+- `rooms.id`：Primary Key。
+- `rooms.name`：UNIQUE。
+- `speakers.id`：Primary Key。
+- `sessions.id`：Primary Key。
+- `session_speakers`：`(session_id, speaker_id)` 複合主鍵。
+- `sessions.starts_at`：依 migration 建立索引，支援議程時間查詢。
+- `session_events.id`：Primary Key。
+- `session_events.session_id`：`idx_session_events_session_id`。
+- `session_events.published_by`：`idx_session_events_published_by`。
+
+其他 CHECK constraints：
+
+- `staff_users.role`：限制為 `admin` 或 `staff`。
+- `sessions.status`：限制為 `scheduled` 或 `cancelled`。
+- `session_events.event_type`：限制為 `session.created`、`session.updated` 或 `session.cancelled`。
+- `session_events.payload`：必須為 JSON object。
+
+所有外鍵應明確定義，避免留下孤兒資料。
+
+索引及約束以實際 SQL migration 為準，避免未經查詢需求驗證而過度建立。
 
 ## 8. 實作狀態
 
@@ -302,6 +357,7 @@ backend/
 | PostgreSQL / Neon 連線 | 已驗證 |
 | `pg` connection pool | 已建立 |
 | Migration runner | 已完成並驗證 |
+| Migration 001–004 | 已完成並驗證 |
 | `companies` | 已建立 |
 | `staff_users` | 已建立 |
 | `attendees` | 已建立 |
@@ -315,9 +371,17 @@ backend/
 | 參加者查詢及票券查詢 API | 已實作並驗證 |
 | 更換出席者及異動歷程 API | 已實作並驗證 |
 | 報到 API | 已實作，首次及重複報到已驗證 |
-| 議程查詢 API | 待實作 |
-| 場次異動發布 | 待實作 |
-| SSE 即時更新 | 待實作 |
-| SSE 斷線補送 | 待實作 |
+| 議程查詢 API | 已實作並驗證 |
+| 場次新增、修改及取消 API | 已實作並驗證 |
+| 場次發布權限檢查 | 已實作並驗證 |
+| 場次資料及事件同一交易 | 已實作 |
+| SSE 即時事件推送 | 已實作並手動驗證 |
+| SSE Last-Event-ID 補送 | 已實作並手動驗證 |
+| SSE 無效游標處理 | 已實作並手動驗證 |
+| SSE 斷線補送 | 已實作並手動驗證 |
+| SSE 多 instance 廣播 | 尚未支援 |
+| 正式登入驗證 | 尚未實作 |
+| 併發報到測試 | 尚未完成 |
+| SSE 多 client 壓力測試 | 尚未完成 |
 
-本文件描述完整設計方向；實際完成狀態以 migration、程式碼及測試結果為準。
+本文件描述目前實際資料模型及實作狀態。API、交易及 SSE 的驗證狀態以實際測試結果為準。
