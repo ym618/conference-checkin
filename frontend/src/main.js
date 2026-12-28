@@ -1,14 +1,15 @@
 import { createApp } from 'vue';
-import { createVuetify } from 'vuetify';
 
 import 'vuetify/styles';
 import '@mdi/font/css/materialdesignicons.css';
 
 import App from './App.vue';
-import './style.css';
+import router from './router';
+import vuetify from './plugins/vuetify';
 
-const vuetify = createVuetify();
+import './style.css';
 
 createApp(App)
     .use(vuetify)
+    .use(router)
     .mount('#app');
