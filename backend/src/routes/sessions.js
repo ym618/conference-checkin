@@ -3,6 +3,103 @@ const pool = require('../db');
 
 const router = express.Router();
 
+const eventClients = new Set();
+
+let eventPollingTimer = null;
+let eventPollingInProgress = false;
+
+const MAX_BIGINT = 9223372036854775807n;
+
+// Poll for new session events and deliver them independently to each client.
+async function pollSessionEvents() {
+    if (
+        eventPollingInProgress
+        || eventClients.size === 0
+    ) {
+        return;
+    }
+
+    const activeClients = [...eventClients].filter(
+        (client) => !client.res.destroyed
+    );
+
+    if (activeClients.length === 0) {
+        return;
+    }
+
+    // Query from the smallest client cursor to avoid missing events
+    // that other clients have not received yet.
+    let minCursor = null;
+
+    for (const client of activeClients) {
+        if (
+            minCursor === null
+            || client.lastEventId < minCursor
+        ) {
+            minCursor = client.lastEventId;
+        }
+    }
+
+    eventPollingInProgress = true;
+
+    try {
+        const result = await pool.query(
+            `
+            SELECT
+                id,
+                session_id,
+                event_type,
+                payload,
+                created_at
+            FROM session_events
+            WHERE id > $1::bigint
+            ORDER BY id ASC
+            `,
+            [minCursor.toString()]
+        );
+
+        for (const event of result.rows) {
+            const eventId = BigInt(event.id);
+
+            const message = [
+                `id: ${event.id}`,
+                `event: ${event.event_type}`,
+                `data: ${JSON.stringify({
+                    id: event.id,
+                    sessionId: event.session_id,
+                    payload: event.payload,
+                    createdAt: event.created_at,
+                })}`,
+                '',
+                '',
+            ].join('\n');
+
+            for (const client of activeClients) {
+                if (
+                    client.res.destroyed
+                    || eventId <= client.lastEventId
+                ) {
+                    continue;
+                }
+
+                try {
+                    client.res.write(message);
+
+                    // Advance only this client's cursor.
+                    client.lastEventId = eventId;
+                } catch (error) {
+                    client.res.destroy();
+                    eventClients.delete(client);
+                }
+            }
+        }
+    } catch (error) {
+        console.error('Failed to poll session events:', error);
+    } finally {
+        eventPollingInProgress = false;
+    }
+}
+
 function isValidDate(value) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
         return false;
@@ -15,6 +112,979 @@ function isValidDate(value) {
         && date.toISOString().slice(0, 10) === value
     );
 }
+
+// Create a conference session and publish a persistent event.
+router.post('/', async (req, res) => {
+    const {
+        title,
+        description,
+        roomId,
+        startsAt,
+        endsAt,
+        speakerIds,
+        staffUserId,
+    } = req.body || {};
+
+    if (
+        typeof title !== 'string'
+        || !title.trim()
+        || title.trim().length > 200
+    ) {
+        return res.status(400).json({
+            error: 'INVALID_TITLE',
+            message: 'A valid title is required (maximum 200 characters)',
+        });
+    }
+
+    if (
+        description !== undefined
+        && description !== null
+        && typeof description !== 'string'
+    ) {
+        return res.status(400).json({
+            error: 'INVALID_DESCRIPTION',
+            message: 'description must be a string or null',
+        });
+    }
+
+    if (
+        !Number.isSafeInteger(Number(roomId))
+        || Number(roomId) <= 0
+    ) {
+        return res.status(400).json({
+            error: 'INVALID_ROOM_ID',
+            message: 'A valid roomId is required',
+        });
+    }
+
+    if (
+        !Number.isSafeInteger(Number(staffUserId))
+        || Number(staffUserId) <= 0
+    ) {
+        return res.status(400).json({
+            error: 'INVALID_STAFF_USER_ID',
+            message: 'A valid staffUserId is required',
+        });
+    }
+
+    const dateTimePattern =
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+    if (
+        typeof startsAt !== 'string'
+        || !dateTimePattern.test(startsAt)
+        || Number.isNaN(Date.parse(startsAt))
+        || typeof endsAt !== 'string'
+        || !dateTimePattern.test(endsAt)
+        || Number.isNaN(Date.parse(endsAt))
+    ) {
+        return res.status(400).json({
+            error: 'INVALID_DATETIME',
+            message: 'startsAt and endsAt must be valid ISO 8601 date-times with timezone',
+        });
+    }
+
+    if (Date.parse(startsAt) >= Date.parse(endsAt)) {
+        return res.status(400).json({
+            error: 'INVALID_SESSION_TIME',
+            message: 'startsAt must be earlier than endsAt',
+        });
+    }
+
+    if (
+        !Array.isArray(speakerIds)
+        || speakerIds.some(
+            (id) => !Number.isSafeInteger(Number(id)) || Number(id) <= 0
+        )
+        || new Set(speakerIds.map(Number)).size !== speakerIds.length
+    ) {
+        return res.status(400).json({
+            error: 'INVALID_SPEAKER_IDS',
+            message: 'speakerIds must be an array of unique positive integers',
+        });
+    }
+
+    const normalizedTitle = title.trim();
+    const normalizedDescription =
+        typeof description === 'string' ? description.trim() || null : null;
+
+    const normalizedRoomId = Number(roomId);
+    const normalizedStaffUserId = Number(staffUserId);
+    const normalizedSpeakerIds = speakerIds.map(Number);
+
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        // Serialize all session event publishing transactions.
+        await client.query(
+            'SELECT pg_advisory_xact_lock(20261228, 1)'
+        );
+
+        // Verify that the publisher exists and has admin permission.
+        const staffResult = await client.query(
+            `
+            SELECT id, role
+            FROM staff_users
+            WHERE id = $1
+            `,
+            [normalizedStaffUserId]
+        );
+
+        if (staffResult.rowCount === 0) {
+            await client.query('ROLLBACK');
+
+            return res.status(400).json({
+                error: 'STAFF_USER_NOT_FOUND',
+                message: 'Staff user not found',
+            });
+        }
+
+        if (staffResult.rows[0].role !== 'admin') {
+            await client.query('ROLLBACK');
+
+            return res.status(403).json({
+                error: 'FORBIDDEN',
+                message: 'Only administrators can publish session changes',
+            });
+        }
+
+        // Verify that the room exists.
+        const roomResult = await client.query(
+            'SELECT id FROM rooms WHERE id = $1',
+            [normalizedRoomId]
+        );
+
+        if (roomResult.rowCount === 0) {
+            await client.query('ROLLBACK');
+
+            return res.status(400).json({
+                error: 'ROOM_NOT_FOUND',
+                message: 'Room not found',
+            });
+        }
+
+        // Verify that all speakers exist.
+        if (normalizedSpeakerIds.length > 0) {
+            const speakerResult = await client.query(
+                `
+                SELECT id
+                FROM speakers
+                WHERE id = ANY($1::bigint[])
+                `,
+                [normalizedSpeakerIds]
+            );
+
+            if (speakerResult.rowCount !== normalizedSpeakerIds.length) {
+                await client.query('ROLLBACK');
+
+                return res.status(400).json({
+                    error: 'SPEAKER_NOT_FOUND',
+                    message: 'One or more speakers were not found',
+                });
+            }
+        }
+
+        // Create the session.
+        const sessionResult = await client.query(
+            `
+            INSERT INTO sessions (
+                title,
+                description,
+                room_id,
+                starts_at,
+                ends_at
+            )
+            VALUES ($1, $2, $3, $4, $5)
+            RETURNING id
+            `,
+            [
+                normalizedTitle,
+                normalizedDescription,
+                normalizedRoomId,
+                startsAt,
+                endsAt,
+            ]
+        );
+
+        const sessionId = sessionResult.rows[0].id;
+
+        // Associate speakers with the new session.
+        for (const speakerId of normalizedSpeakerIds) {
+            await client.query(
+                `
+                INSERT INTO session_speakers (
+                    session_id,
+                    speaker_id
+                )
+                VALUES ($1, $2)
+                `,
+                [sessionId, speakerId]
+            );
+        }
+
+        // Retrieve the complete session snapshot.
+        const snapshotResult = await client.query(
+            `
+            SELECT
+                s.id,
+                s.title,
+                s.description,
+                s.room_id,
+                s.starts_at,
+                s.ends_at,
+                s.status,
+                s.updated_at,
+                jsonb_build_object(
+                    'id', r.id,
+                    'name', r.name
+                ) AS room,
+                COALESCE(
+                    (
+                        SELECT jsonb_agg(
+                            jsonb_build_object(
+                                'id', sp.id,
+                                'name', sp.name,
+                                'title', sp.title,
+                                'company', sp.company
+                            )
+                            ORDER BY sp.name, sp.id
+                        )
+                        FROM session_speakers ss
+                        JOIN speakers sp ON sp.id = ss.speaker_id
+                        WHERE ss.session_id = s.id
+                    ),
+                    '[]'::jsonb
+                ) AS speakers
+            FROM sessions s
+            JOIN rooms r ON r.id = s.room_id
+            WHERE s.id = $1
+            `,
+            [sessionId]
+        );
+
+        const session = snapshotResult.rows[0];
+
+        // Persist the event in the same transaction.
+        const eventResult = await client.query(
+            `
+            INSERT INTO session_events (
+                session_id,
+                event_type,
+                payload,
+                published_by
+            )
+            VALUES ($1, 'session.created', $2::jsonb, $3)
+            RETURNING id, created_at
+            `,
+            [
+                sessionId,
+                JSON.stringify(session),
+                normalizedStaffUserId,
+            ]
+        );
+
+        await client.query('COMMIT');
+
+        res.status(201).json({
+            message: 'Session created successfully',
+            data: session,
+            event: {
+                id: eventResult.rows[0].id,
+                type: 'session.created',
+                createdAt: eventResult.rows[0].created_at,
+            },
+        });
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
+});
+
+// Update a conference session and publish a persistent event.
+router.patch('/:id', async (req, res) => {
+    const sessionId = Number(req.params.id);
+    const body = req.body;
+
+    if (
+        !/^[1-9]\d*$/.test(req.params.id)
+        || !Number.isSafeInteger(sessionId)
+    ) {
+        return res.status(400).json({
+            error: 'INVALID_SESSION_ID',
+            message: 'A valid session ID is required',
+        });
+    }
+
+    if (
+        !body
+        || typeof body !== 'object'
+        || Array.isArray(body)
+    ) {
+        return res.status(400).json({
+            error: 'INVALID_BODY',
+            message: 'Request body must be an object',
+        });
+    }
+
+    const allowedFields = [
+        'title',
+        'description',
+        'roomId',
+        'startsAt',
+        'endsAt',
+        'speakerIds',
+        'staffUserId',
+    ];
+
+    const unknownFields = Object.keys(body).filter(
+        (field) => !allowedFields.includes(field)
+    );
+
+    if (unknownFields.length > 0) {
+        return res.status(400).json({
+            error: 'INVALID_FIELDS',
+            message: 'Request contains unsupported fields',
+        });
+    }
+
+    const {
+        title,
+        description,
+        roomId,
+        startsAt,
+        endsAt,
+        speakerIds,
+        staffUserId,
+    } = body;
+
+    if (
+        !Number.isSafeInteger(Number(staffUserId))
+        || Number(staffUserId) <= 0
+    ) {
+        return res.status(400).json({
+            error: 'INVALID_STAFF_USER_ID',
+            message: 'A valid staffUserId is required',
+        });
+    }
+
+    const updateFields = [
+        'title',
+        'description',
+        'roomId',
+        'startsAt',
+        'endsAt',
+        'speakerIds',
+    ];
+
+    if (!updateFields.some((field) => field in body)) {
+        return res.status(400).json({
+            error: 'NO_UPDATE_FIELDS',
+            message: 'At least one session field must be provided',
+        });
+    }
+
+    if (
+        'title' in body
+        && (
+            typeof title !== 'string'
+            || !title.trim()
+            || title.trim().length > 200
+        )
+    ) {
+        return res.status(400).json({
+            error: 'INVALID_TITLE',
+            message: 'A valid title is required (maximum 200 characters)',
+        });
+    }
+
+    if (
+        'description' in body
+        && description !== null
+        && typeof description !== 'string'
+    ) {
+        return res.status(400).json({
+            error: 'INVALID_DESCRIPTION',
+            message: 'description must be a string or null',
+        });
+    }
+
+    if (
+        'roomId' in body
+        && (
+            !Number.isSafeInteger(Number(roomId))
+            || Number(roomId) <= 0
+        )
+    ) {
+        return res.status(400).json({
+            error: 'INVALID_ROOM_ID',
+            message: 'A valid roomId is required',
+        });
+    }
+
+    const dateTimePattern =
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+    for (const field of ['startsAt', 'endsAt']) {
+        if (
+            field in body
+            && (
+                typeof body[field] !== 'string'
+                || !dateTimePattern.test(body[field])
+                || Number.isNaN(Date.parse(body[field]))
+            )
+        ) {
+            return res.status(400).json({
+                error: 'INVALID_DATETIME',
+                message: `${field} must be a valid ISO 8601 date-time with timezone`,
+            });
+        }
+    }
+
+    if (
+        'speakerIds' in body
+        && (
+            !Array.isArray(speakerIds)
+            || speakerIds.some(
+                (id) => !Number.isSafeInteger(Number(id)) || Number(id) <= 0
+            )
+            || new Set(speakerIds.map(Number)).size !== speakerIds.length
+        )
+    ) {
+        return res.status(400).json({
+            error: 'INVALID_SPEAKER_IDS',
+            message: 'speakerIds must be an array of unique positive integers',
+        });
+    }
+
+    const normalizedStaffUserId = Number(staffUserId);
+    const normalizedRoomId =
+        'roomId' in body ? Number(roomId) : undefined;
+    const normalizedSpeakerIds =
+        'speakerIds' in body ? speakerIds.map(Number) : undefined;
+
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        // Serialize all session event publishing transactions.
+        await client.query(
+            'SELECT pg_advisory_xact_lock(20261228, 1)'
+        );
+
+        // Verify that the publisher exists and has admin permission.
+        const staffResult = await client.query(
+            `
+            SELECT id, role
+            FROM staff_users
+            WHERE id = $1
+            `,
+            [normalizedStaffUserId]
+        );
+
+        if (staffResult.rowCount === 0) {
+            await client.query('ROLLBACK');
+
+            return res.status(400).json({
+                error: 'STAFF_USER_NOT_FOUND',
+                message: 'Staff user not found',
+            });
+        }
+
+        if (staffResult.rows[0].role !== 'admin') {
+            await client.query('ROLLBACK');
+
+            return res.status(403).json({
+                error: 'FORBIDDEN',
+                message: 'Only administrators can publish session changes',
+            });
+        }
+
+        // Lock the session before checking and updating its current state.
+        const currentResult = await client.query(
+            `
+            SELECT
+                id,
+                title,
+                description,
+                room_id,
+                starts_at,
+                ends_at,
+                status
+            FROM sessions
+            WHERE id = $1
+            FOR UPDATE
+            `,
+            [sessionId]
+        );
+
+        if (currentResult.rowCount === 0) {
+            await client.query('ROLLBACK');
+
+            return res.status(404).json({
+                error: 'SESSION_NOT_FOUND',
+                message: 'Session not found',
+            });
+        }
+
+        const currentSession = currentResult.rows[0];
+
+        if (currentSession.status === 'cancelled') {
+            await client.query('ROLLBACK');
+
+            return res.status(409).json({
+                error: 'SESSION_ALREADY_CANCELLED',
+                message: 'Cannot update a cancelled session',
+            });
+        }
+
+        // Calculate the final session time before updating.
+        const finalStartsAt =
+            startsAt !== undefined ? startsAt : currentSession.starts_at;
+
+        const finalEndsAt =
+            endsAt !== undefined ? endsAt : currentSession.ends_at;
+
+        if (
+            new Date(finalStartsAt).getTime()
+            >= new Date(finalEndsAt).getTime()
+        ) {
+            await client.query('ROLLBACK');
+
+            return res.status(400).json({
+                error: 'INVALID_SESSION_TIME',
+                message: 'startsAt must be earlier than endsAt',
+            });
+        }
+
+        // Verify that the new room exists.
+        if ('roomId' in body) {
+            const roomResult = await client.query(
+                'SELECT id FROM rooms WHERE id = $1',
+                [normalizedRoomId]
+            );
+
+            if (roomResult.rowCount === 0) {
+                await client.query('ROLLBACK');
+
+                return res.status(400).json({
+                    error: 'ROOM_NOT_FOUND',
+                    message: 'Room not found',
+                });
+            }
+        }
+
+        // Verify that all new speakers exist.
+        if (
+            normalizedSpeakerIds !== undefined
+            && normalizedSpeakerIds.length > 0
+        ) {
+            const speakerResult = await client.query(
+                `
+                SELECT id
+                FROM speakers
+                WHERE id = ANY($1::bigint[])
+                `,
+                [normalizedSpeakerIds]
+            );
+
+            if (speakerResult.rowCount !== normalizedSpeakerIds.length) {
+                await client.query('ROLLBACK');
+
+                return res.status(400).json({
+                    error: 'SPEAKER_NOT_FOUND',
+                    message: 'One or more speakers were not found',
+                });
+            }
+        }
+
+        // Update the session while preserving fields not provided.
+        await client.query(
+            `
+            UPDATE sessions
+            SET
+                title = $1,
+                description = $2,
+                room_id = $3,
+                starts_at = $4,
+                ends_at = $5,
+                updated_at = NOW()
+            WHERE id = $6
+            `,
+            [
+                'title' in body ? title.trim() : currentSession.title,
+                'description' in body
+                    ? (typeof description === 'string'
+                        ? description.trim() || null
+                        : null)
+                    : currentSession.description,
+                normalizedRoomId ?? currentSession.room_id,
+                finalStartsAt,
+                finalEndsAt,
+                sessionId,
+            ]
+        );
+
+        // Replace the speaker list only when speakerIds is provided.
+        if (normalizedSpeakerIds !== undefined) {
+            await client.query(
+                'DELETE FROM session_speakers WHERE session_id = $1',
+                [sessionId]
+            );
+
+            for (const speakerId of normalizedSpeakerIds) {
+                await client.query(
+                    `
+                    INSERT INTO session_speakers (
+                        session_id,
+                        speaker_id
+                    )
+                    VALUES ($1, $2)
+                    `,
+                    [sessionId, speakerId]
+                );
+            }
+        }
+
+        // Retrieve the complete updated session snapshot.
+        const snapshotResult = await client.query(
+            `
+            SELECT
+                s.id,
+                s.title,
+                s.description,
+                s.room_id,
+                s.starts_at,
+                s.ends_at,
+                s.status,
+                s.updated_at,
+                jsonb_build_object(
+                    'id', r.id,
+                    'name', r.name
+                ) AS room,
+                COALESCE(
+                    (
+                        SELECT jsonb_agg(
+                            jsonb_build_object(
+                                'id', sp.id,
+                                'name', sp.name,
+                                'title', sp.title,
+                                'company', sp.company
+                            )
+                            ORDER BY sp.name, sp.id
+                        )
+                        FROM session_speakers ss
+                        JOIN speakers sp ON sp.id = ss.speaker_id
+                        WHERE ss.session_id = s.id
+                    ),
+                    '[]'::jsonb
+                ) AS speakers
+            FROM sessions s
+            JOIN rooms r ON r.id = s.room_id
+            WHERE s.id = $1
+            `,
+            [sessionId]
+        );
+
+        const session = snapshotResult.rows[0];
+
+        // Persist the event in the same transaction.
+        const eventResult = await client.query(
+            `
+            INSERT INTO session_events (
+                session_id,
+                event_type,
+                payload,
+                published_by
+            )
+            VALUES ($1, 'session.updated', $2::jsonb, $3)
+            RETURNING id, created_at
+            `,
+            [
+                sessionId,
+                JSON.stringify(session),
+                normalizedStaffUserId,
+            ]
+        );
+
+        await client.query('COMMIT');
+
+        res.json({
+            message: 'Session updated successfully',
+            data: session,
+            event: {
+                id: eventResult.rows[0].id,
+                type: 'session.updated',
+                createdAt: eventResult.rows[0].created_at,
+            },
+        });
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
+});
+
+// Cancel a conference session and publish a persistent event.
+router.post('/:id/cancel', async (req, res) => {
+    const sessionId = Number(req.params.id);
+    const { staffUserId } = req.body || {};
+
+    if (
+        !Number.isSafeInteger(sessionId)
+        || sessionId <= 0
+    ) {
+        return res.status(400).json({
+            error: 'INVALID_SESSION_ID',
+            message: 'A valid session ID is required',
+        });
+    }
+
+    if (
+        !Number.isSafeInteger(Number(staffUserId))
+        || Number(staffUserId) <= 0
+    ) {
+        return res.status(400).json({
+            error: 'INVALID_STAFF_USER_ID',
+            message: 'A valid staffUserId is required',
+        });
+    }
+
+    const normalizedStaffUserId = Number(staffUserId);
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        // Serialize all session event publishing transactions.
+        await client.query(
+            'SELECT pg_advisory_xact_lock(20261228, 1)'
+        );
+
+        // Verify that the publisher exists and has admin permission.
+        const staffResult = await client.query(
+            `
+            SELECT id, role
+            FROM staff_users
+            WHERE id = $1
+            `,
+            [normalizedStaffUserId]
+        );
+
+        if (staffResult.rowCount === 0) {
+            await client.query('ROLLBACK');
+
+            return res.status(400).json({
+                error: 'STAFF_USER_NOT_FOUND',
+                message: 'Staff user not found',
+            });
+        }
+
+        if (staffResult.rows[0].role !== 'admin') {
+            await client.query('ROLLBACK');
+
+            return res.status(403).json({
+                error: 'FORBIDDEN',
+                message: 'Only administrators can publish session changes',
+            });
+        }
+
+        // Lock the session row before checking its current status.
+        const sessionResult = await client.query(
+            `
+            SELECT id, status
+            FROM sessions
+            WHERE id = $1
+            FOR UPDATE
+            `,
+            [sessionId]
+        );
+
+        if (sessionResult.rowCount === 0) {
+            await client.query('ROLLBACK');
+
+            return res.status(404).json({
+                error: 'SESSION_NOT_FOUND',
+                message: 'Session not found',
+            });
+        }
+
+        if (sessionResult.rows[0].status === 'cancelled') {
+            await client.query('ROLLBACK');
+
+            return res.status(409).json({
+                error: 'SESSION_ALREADY_CANCELLED',
+                message: 'Session has already been cancelled',
+            });
+        }
+
+        // Update the session status.
+        await client.query(
+            `
+            UPDATE sessions
+            SET
+                status = 'cancelled',
+                updated_at = NOW()
+            WHERE id = $1
+            `,
+            [sessionId]
+        );
+
+        // Retrieve the complete session snapshot.
+        const snapshotResult = await client.query(
+            `
+            SELECT
+                s.id,
+                s.title,
+                s.description,
+                s.room_id,
+                s.starts_at,
+                s.ends_at,
+                s.status,
+                s.updated_at,
+                jsonb_build_object(
+                    'id', r.id,
+                    'name', r.name
+                ) AS room,
+                COALESCE(
+                    (
+                        SELECT jsonb_agg(
+                            jsonb_build_object(
+                                'id', sp.id,
+                                'name', sp.name,
+                                'title', sp.title,
+                                'company', sp.company
+                            )
+                            ORDER BY sp.name, sp.id
+                        )
+                        FROM session_speakers ss
+                        JOIN speakers sp ON sp.id = ss.speaker_id
+                        WHERE ss.session_id = s.id
+                    ),
+                    '[]'::jsonb
+                ) AS speakers
+            FROM sessions s
+            JOIN rooms r ON r.id = s.room_id
+            WHERE s.id = $1
+            `,
+            [sessionId]
+        );
+
+        const session = snapshotResult.rows[0];
+
+        // Persist the event in the same transaction.
+        const eventResult = await client.query(
+            `
+            INSERT INTO session_events (
+                session_id,
+                event_type,
+                payload,
+                published_by
+            )
+            VALUES ($1, 'session.cancelled', $2::jsonb, $3)
+            RETURNING id, created_at
+            `,
+            [
+                sessionId,
+                JSON.stringify(session),
+                normalizedStaffUserId,
+            ]
+        );
+
+        await client.query('COMMIT');
+
+        res.json({
+            message: 'Session cancelled successfully',
+            data: session,
+            event: {
+                id: eventResult.rows[0].id,
+                type: 'session.cancelled',
+                createdAt: eventResult.rows[0].created_at,
+            },
+        });
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
+});
+
+// Stream session events using Server-Sent Events.
+router.get('/events', (req, res) => {
+    const lastEventIdHeader = req.get('Last-Event-ID');
+
+    let lastEventId = 0n;
+
+    // Validate the reconnect cursor.
+    if (lastEventIdHeader !== undefined) {
+        if (
+            !/^(0|[1-9]\d*)$/.test(lastEventIdHeader)
+            || BigInt(lastEventIdHeader) > MAX_BIGINT
+        ) {
+            return res.status(400).json({
+                error: 'INVALID_LAST_EVENT_ID',
+                message: 'Last-Event-ID must be a valid non-negative BIGINT',
+            });
+        }
+
+        lastEventId = BigInt(lastEventIdHeader);
+    }
+
+    res.status(200);
+
+    res.set({
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        'Connection': 'keep-alive',
+        'X-Accel-Buffering': 'no',
+    });
+
+    res.flushHeaders();
+
+    // Each client maintains its own event cursor.
+    const client = {
+        res,
+        lastEventId,
+    };
+
+    eventClients.add(client);
+
+    res.write(': connected\n\n');
+
+    if (!eventPollingTimer) {
+        eventPollingTimer = setInterval(
+            pollSessionEvents,
+            1000
+        );
+    }
+
+    // Check immediately instead of waiting for the first interval.
+    pollSessionEvents();
+
+    // Send periodic heartbeat comments to keep the connection alive.
+    const heartbeat = setInterval(() => {
+        if (!res.destroyed) {
+            res.write(': keep-alive\n\n');
+        }
+    }, 15000);
+
+    res.on('close', () => {
+        clearInterval(heartbeat);
+
+        eventClients.delete(client);
+
+        if (eventClients.size === 0 && eventPollingTimer) {
+            clearInterval(eventPollingTimer);
+            eventPollingTimer = null;
+        }
+    });
+});
 
 // Get conference sessions with room and speaker information.
 router.get('/', async (req, res) => {
