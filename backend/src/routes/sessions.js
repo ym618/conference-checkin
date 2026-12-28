@@ -1018,23 +1018,32 @@ router.post('/:id/cancel', async (req, res) => {
 // Stream session events using Server-Sent Events.
 router.get('/events', (req, res) => {
     const lastEventIdHeader = req.get('Last-Event-ID');
+    const afterQuery = req.query.after;
 
     let lastEventId = 0n;
 
-    // Validate the reconnect cursor.
-    if (lastEventIdHeader !== undefined) {
-        if (
-            !/^(0|[1-9]\d*)$/.test(lastEventIdHeader)
-            || BigInt(lastEventIdHeader) > MAX_BIGINT
-        ) {
-            return res.status(400).json({
-                error: 'INVALID_LAST_EVENT_ID',
-                message: 'Last-Event-ID must be a valid non-negative BIGINT',
-            });
-        }
+    // Last-Event-ID takes precedence during automatic reconnection.
+    // The after query parameter is used for the initial connection.
+    const cursorValue =
+        lastEventIdHeader !== undefined
+            ? lastEventIdHeader
+            : afterQuery !== undefined
+                ? afterQuery
+                : '0';
 
-        lastEventId = BigInt(lastEventIdHeader);
+    // Validate the initial or reconnect cursor.
+    if (
+        typeof cursorValue !== 'string'
+        || !/^(0|[1-9]\d*)$/.test(cursorValue)
+        || BigInt(cursorValue) > MAX_BIGINT
+    ) {
+        return res.status(400).json({
+            error: 'INVALID_LAST_EVENT_ID',
+            message: 'Event cursor must be a valid non-negative BIGINT',
+        });
     }
+
+    lastEventId = BigInt(cursorValue);
 
     res.status(200);
 
@@ -1086,7 +1095,7 @@ router.get('/events', (req, res) => {
     });
 });
 
-// Get conference sessions with room and speaker information.
+// Get conference sessions and a consistent event cursor.
 router.get('/', async (req, res) => {
     const date = req.query.date;
     const roomId = req.query.roomId;
@@ -1117,66 +1126,96 @@ router.get('/', async (req, res) => {
         });
     }
 
-    const result = await pool.query(
-        `
-        SELECT
-            s.id,
-            s.title,
-            s.description,
-            s.room_id,
-            s.starts_at,
-            s.ends_at,
-            s.status,
-            s.updated_at,
-            jsonb_build_object(
-                'id', r.id,
-                'name', r.name
-            ) AS room,
-            COALESCE(
-                (
-                    SELECT jsonb_agg(
-                        jsonb_build_object(
-                            'id', sp.id,
-                            'name', sp.name,
-                            'title', sp.title,
-                            'company', sp.company
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        // Wait for any ongoing session publishing transaction
+        // and prevent new publishing transactions until the snapshot is complete.
+        await client.query(
+            'SELECT pg_advisory_xact_lock(20261228, 1)'
+        );
+
+        const result = await client.query(
+            `
+            SELECT
+                s.id,
+                s.title,
+                s.description,
+                s.room_id,
+                s.starts_at,
+                s.ends_at,
+                s.status,
+                s.updated_at,
+                jsonb_build_object(
+                    'id', r.id,
+                    'name', r.name
+                ) AS room,
+                COALESCE(
+                    (
+                        SELECT jsonb_agg(
+                            jsonb_build_object(
+                                'id', sp.id,
+                                'name', sp.name,
+                                'title', sp.title,
+                                'company', sp.company
+                            )
+                            ORDER BY sp.name, sp.id
                         )
-                        ORDER BY sp.name, sp.id
-                    )
-                    FROM session_speakers ss
-                    JOIN speakers sp ON sp.id = ss.speaker_id
-                    WHERE ss.session_id = s.id
-                ),
-                '[]'::jsonb
-            ) AS speakers
-        FROM sessions s
-        JOIN rooms r ON r.id = s.room_id
-        WHERE
-            (
-                $1::date IS NULL
-                OR (
-                    s.starts_at < (
-                        ($1::date + INTERVAL '1 day')::timestamp
-                        AT TIME ZONE 'Asia/Taipei'
-                    )
-                    AND s.ends_at > (
-                        $1::date::timestamp
-                        AT TIME ZONE 'Asia/Taipei'
+                        FROM session_speakers ss
+                        JOIN speakers sp ON sp.id = ss.speaker_id
+                        WHERE ss.session_id = s.id
+                    ),
+                    '[]'::jsonb
+                ) AS speakers
+            FROM sessions s
+            JOIN rooms r ON r.id = s.room_id
+            WHERE
+                (
+                    $1::date IS NULL
+                    OR (
+                        s.starts_at < (
+                            ($1::date + INTERVAL '1 day')::timestamp
+                            AT TIME ZONE 'Asia/Taipei'
+                        )
+                        AND s.ends_at > (
+                            $1::date::timestamp
+                            AT TIME ZONE 'Asia/Taipei'
+                        )
                     )
                 )
-            )
-            AND (
-                $2::bigint IS NULL
-                OR s.room_id = $2::bigint
-            )
-        ORDER BY s.starts_at, s.id
-        `,
-        [date || null, roomId || null]
-    );
+                AND (
+                    $2::bigint IS NULL
+                    OR s.room_id = $2::bigint
+                )
+            ORDER BY s.starts_at, s.id
+            `,
+            [date || null, roomId || null]
+        );
 
-    res.json({
-        data: result.rows,
-    });
+        // Read the latest committed event ID while holding the same lock.
+        const cursorResult = await client.query(
+            `
+            SELECT COALESCE(MAX(id), 0)::text AS cursor
+            FROM session_events
+            `
+        );
+
+        const eventCursor = cursorResult.rows[0].cursor;
+
+        await client.query('COMMIT');
+
+        res.json({
+            data: result.rows,
+            eventCursor,
+        });
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
 });
 
 module.exports = router;
