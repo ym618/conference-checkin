@@ -14,6 +14,26 @@ export default defineConfig({
             '/api': {
                 target: 'http://localhost:3000',
                 changeOrigin: true,
+                configure: (proxy) => {
+                    proxy.on('error', (_error, request, response) => {
+                        if (
+                            !request.url?.startsWith('/api/sessions/events')
+                            || response.writableEnded
+                        ) {
+                            return;
+                        }
+
+                        if (!response.headersSent) {
+                            response.writeHead(200, {
+                                'Content-Type': 'text/event-stream; charset=utf-8',
+                                'Cache-Control': 'no-cache, no-transform',
+                                'Connection': 'keep-alive',
+                            });
+                        }
+
+                        response.end();
+                    });
+                },
             },
         },
     },

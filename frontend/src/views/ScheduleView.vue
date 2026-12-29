@@ -1,11 +1,566 @@
-<template>
-    <v-container class="py-8">
-        <h1 class="text-h4 font-weight-bold">
-            Conference Schedule
-        </h1>
+<script setup>
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 
-        <p class="mt-2 text-body-1 text-medium-emphasis">
-            議程頁面開發中...
-        </p>
+import {
+    createSessionEventSource,
+    getSessions,
+} from '../services/sessions';
+
+const timeZone = 'Asia/Taipei';
+
+const selectedDate = ref('all');
+const selectedRoomId = ref(null);
+
+const sessions = ref([]);
+const eventCursor = ref('0');
+
+const loading = ref(false);
+const errorMessage = ref('');
+const connectionStatus = ref('disconnected');
+
+let requestId = 0;
+let eventSource = null;
+
+function closeEventSource() {
+    if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+    }
+
+    connectionStatus.value = 'disconnected';
+}
+
+function getTaipeiDateFrom(value) {
+    const parts = new Intl.DateTimeFormat('en', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).formatToParts(new Date(value));
+
+    const values = Object.fromEntries(
+        parts.map(({ type, value }) => [type, value])
+    );
+
+    return `${values.year}-${values.month}-${values.day}`;
+}
+
+function isSessionOnDate(session, date) {
+    const dayStart = new Date(`${date}T00:00:00+08:00`).getTime();
+    const dayEnd = dayStart + 24 * 60 * 60 * 1000;
+    const startsAt = new Date(session.starts_at).getTime();
+    const endsAt = new Date(session.ends_at).getTime();
+
+    return startsAt < dayEnd && endsAt > dayStart;
+}
+
+function sortSessions(items) {
+    return [...items].sort((a, b) => {
+        return new Date(a.starts_at) - new Date(b.starts_at);
+    });
+}
+
+function applySessionEvent(event) {
+    try {
+        const data = JSON.parse(event.data);
+        const session = data.payload;
+
+        if (
+            !session
+            || session.id === undefined
+        ) {
+            return;
+        }
+
+        const eventMessages = {
+            'session.created': '議程已新增',
+            'session.updated': '議程已更新',
+            'session.cancelled': '場次已取消',
+        };
+
+        const eventMessage = eventMessages[event.type];
+
+        if (eventMessage) {
+            showSnackbar(eventMessage);
+        }
+
+        const sessionId = String(session.id);
+
+        const existingIndex = sessions.value.findIndex(
+            (item) => String(item.id) === sessionId
+        );
+
+        const updatedSessions = [...sessions.value];
+
+        if (existingIndex === -1) {
+            updatedSessions.push(session);
+        } else {
+            updatedSessions[existingIndex] = session;
+        }
+
+        sessions.value = sortSessions(updatedSessions);
+    } catch (error) {
+        console.error('Failed to process session event:', error);
+    }
+}
+
+function connectEventSource(cursor) {
+    closeEventSource();
+
+    const source = createSessionEventSource(cursor);
+
+    eventSource = source;
+    connectionStatus.value = 'connecting';
+
+    const eventTypes = [
+        'session.created',
+        'session.updated',
+        'session.cancelled',
+    ];
+
+    for (const eventType of eventTypes) {
+        source.addEventListener(eventType, (event) => {
+            if (eventSource !== source) {
+                return;
+            }
+
+            applySessionEvent(event);
+        });
+    }
+
+    source.onopen = () => {
+        if (eventSource === source) {
+            connectionStatus.value = 'connected';
+        }
+    };
+
+    source.onerror = () => {
+        if (eventSource === source) {
+            connectionStatus.value = 'reconnecting';
+        }
+    };
+}
+
+async function loadSessions() {
+    const currentRequestId = ++requestId;
+
+    closeEventSource();
+
+    loading.value = true;
+    errorMessage.value = '';
+
+    try {
+        const result = await getSessions();
+
+        if (currentRequestId !== requestId) {
+            return;
+        }
+
+        sessions.value = sortSessions(result.data);
+        eventCursor.value = result.eventCursor;
+
+        connectEventSource(result.eventCursor);
+    } catch (error) {
+        if (currentRequestId !== requestId) {
+            return;
+        }
+
+        errorMessage.value = error.message;
+        sessions.value = [];
+        showSnackbar(`無法取得議程資料：${error.message}`, 'error');
+    } finally {
+        if (currentRequestId === requestId) {
+            loading.value = false;
+        }
+    }
+}
+
+watch(selectedDate, () => {
+    selectedRoomId.value = null;
+});
+
+const activityDates = computed(() => {
+    return [...new Set(
+        sessions.value.map((session) => getTaipeiDateFrom(session.starts_at))
+    )].sort();
+});
+
+const dateOptions = computed(() => {
+    const labels = ['活動第一天', '活動第二天'];
+
+    return [
+        {
+            title: '全部日期',
+            value: 'all',
+        },
+        ...activityDates.value.slice(0, 2).map((date, index) => ({
+            title: `${labels[index]}（${formatShortDate(date)}）`,
+            value: date,
+        })),
+    ];
+});
+
+const dateColorMap = computed(() => {
+    return Object.fromEntries(
+        activityDates.value.slice(0, 2).map((date, index) => [
+            date,
+            index === 0 ? 'primary' : 'deep-purple',
+        ])
+    );
+});
+
+const dateFilteredSessions = computed(() => {
+    if (selectedDate.value === 'all') {
+        return sessions.value;
+    }
+
+    return sessions.value.filter((session) => {
+        return isSessionOnDate(session, selectedDate.value);
+    });
+});
+
+const roomOptions = computed(() => {
+    const rooms = new Map();
+
+    for (const session of dateFilteredSessions.value) {
+        if (session.room) {
+            rooms.set(session.room.id, {
+                title: session.room.name,
+                value: session.room.id,
+            });
+        }
+    }
+
+    return [
+        {
+            title: '全部會議室',
+            value: null,
+        },
+        ...Array.from(rooms.values()),
+    ];
+});
+
+const filteredSessions = computed(() => {
+    return dateFilteredSessions.value.filter((session) => {
+        return (
+            selectedRoomId.value === null
+            || String(session.room?.id) === String(selectedRoomId.value)
+        );
+    });
+});
+
+function formatTime(value) {
+    return new Intl.DateTimeFormat('zh-TW', {
+        timeZone,
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+    }).format(new Date(value));
+}
+
+function formatShortDate(value) {
+    return new Intl.DateTimeFormat('zh-TW', {
+        timeZone,
+        month: '2-digit',
+        day: '2-digit',
+    }).format(new Date(`${value}T00:00:00+08:00`));
+}
+
+function formatSessionDate(value) {
+    const date = new Date(value);
+    const dateText = new Intl.DateTimeFormat('zh-TW', {
+        timeZone,
+        month: '2-digit',
+        day: '2-digit',
+    }).format(date);
+    const weekday = new Intl.DateTimeFormat('en-US', {
+        timeZone,
+        weekday: 'short',
+    }).format(date);
+    const weekdayLabels = {
+        Sun: '日',
+        Mon: '一',
+        Tue: '二',
+        Wed: '三',
+        Thu: '四',
+        Fri: '五',
+        Sat: '六',
+    };
+
+    return `${dateText} (${weekdayLabels[weekday]})`;
+}
+
+function getSessionDateColor(session) {
+    const date = getTaipeiDateFrom(session.starts_at);
+    return dateColorMap.value[date] || 'primary';
+}
+
+const snackbar = ref(false);
+const snackbarMessage = ref('');
+const snackbarColor = ref('success');
+
+function showSnackbar(message, color = 'success') {
+    snackbarMessage.value = message;
+    snackbarColor.value = color;
+    snackbar.value = true;
+}
+
+onMounted(() => {
+    loadSessions();
+});
+
+onUnmounted(() => {
+    closeEventSource();
+});
+</script>
+
+<template>
+    <v-container class="py-6 py-sm-8">
+        <div class="mb-6">
+            <h1 class="text-h4 font-weight-bold">
+                Conference Schedule
+            </h1>
+
+            <p class="text-body-2 text-medium-emphasis mt-2">
+                查看研討會場次與講者資訊
+            </p>
+        </div>
+
+        <div class="d-flex align-center justify-end mb-3">
+            <v-chip
+                v-if="connectionStatus === 'connected'"
+                color="success"
+                size="small"
+                variant="tonal"
+            >
+                即時更新已連線
+            </v-chip>
+
+            <v-chip
+                v-else-if="connectionStatus === 'reconnecting'"
+                color="warning"
+                size="small"
+                variant="tonal"
+            >
+                即時更新重新連線中
+            </v-chip>
+
+            <v-chip
+                v-else-if="connectionStatus === 'connecting'"
+                color="info"
+                size="small"
+                variant="tonal"
+            >
+                即時更新連線中
+            </v-chip>
+        </div>
+
+        <v-row class="mb-4" align="center">
+            <v-col cols="12" sm="6">
+                <v-select
+                    v-model="selectedDate"
+                    :items="dateOptions"
+                    label="選擇日期"
+                    prepend-inner-icon="mdi-calendar"
+                    variant="outlined"
+                    density="comfortable"
+                    hide-details
+                />
+            </v-col>
+
+            <v-col cols="12" sm="6">
+                <v-select
+                    v-model="selectedRoomId"
+                    :items="roomOptions"
+                    label="會議室"
+                    prepend-inner-icon="mdi-door"
+                    variant="outlined"
+                    density="comfortable"
+                    hide-details
+                />
+            </v-col>
+        </v-row>
+
+        <v-alert
+            v-if="errorMessage"
+            type="error"
+            variant="tonal"
+            class="mb-4"
+        >
+            無法取得議程資料：{{ errorMessage }}
+
+            <template #append>
+                <v-btn
+                    variant="text"
+                    color="error"
+                    @click="loadSessions"
+                >
+                    重試
+                </v-btn>
+            </template>
+        </v-alert>
+
+        <div
+            v-if="loading"
+            class="d-flex justify-center py-12"
+        >
+            <v-progress-circular
+                indeterminate
+                color="primary"
+            />
+        </div>
+
+        <v-alert
+            v-else-if="!errorMessage && filteredSessions.length === 0"
+            type="info"
+            variant="tonal"
+        >
+            目前沒有符合條件的議程。
+        </v-alert>
+
+        <v-row v-else-if="!errorMessage">
+            <v-col
+                v-for="session in filteredSessions"
+                :key="session.id"
+                cols="12"
+            >
+                <v-card
+                    variant="outlined"
+                    rounded="lg"
+                    :class="{
+                        'session-cancelled': session.status === 'cancelled',
+                    }"
+                >
+                    <v-card-text>
+                        <div class="d-flex flex-wrap align-center ga-2 mb-3">
+                            <div class="d-flex flex-wrap align-center ga-2">
+                                <span class="text-subtitle-1 font-weight-bold">
+                                    {{ formatTime(session.starts_at) }}
+                                    –
+                                    {{ formatTime(session.ends_at) }}
+                                </span>
+
+                                <v-chip
+                                    :color="getSessionDateColor(session)"
+                                    size="small"
+                                    variant="tonal"
+                                >
+                                    {{ formatSessionDate(session.starts_at) }}
+                                </v-chip>
+                            </div>
+
+                            <v-spacer />
+
+                            <v-chip
+                                v-if="session.status === 'cancelled'"
+                                color="error"
+                                size="small"
+                                variant="tonal"
+                            >
+                                已取消
+                            </v-chip>
+
+                            <v-chip
+                                v-else
+                                color="success"
+                                size="small"
+                                variant="tonal"
+                            >
+                                正常
+                            </v-chip>
+                        </div>
+
+                        <div class="text-h6 font-weight-bold mb-2">
+                            {{ session.title }}
+                        </div>
+
+                        <p
+                            v-if="session.description"
+                            class="text-body-2 text-medium-emphasis mb-3"
+                        >
+                            {{ session.description }}
+                        </p>
+
+                        <div
+                            v-if="session.speakers?.length || session.room"
+                            class="d-flex align-start justify-space-between ga-4 text-body-2 mt-3"
+                        >
+                            <div
+                                v-if="session.speakers?.length"
+                                class="d-flex align-start flex-grow-1 session-speakers"
+                            >
+                                <v-icon
+                                    icon="mdi-account-group"
+                                    size="small"
+                                    class="mr-2 mt-1 flex-shrink-0"
+                                />
+
+                                <div>
+                                    <div
+                                        v-for="speaker in session.speakers"
+                                        :key="speaker.id"
+                                        class="mb-1"
+                                    >
+                                        <span class="font-weight-medium">
+                                            {{ speaker.name }}
+                                        </span>
+
+                                        <span
+                                            v-if="speaker.title || speaker.company"
+                                            class="text-medium-emphasis"
+                                        >
+                                            ·
+                                            {{ [speaker.title, speaker.company]
+                                                .filter(Boolean)
+                                                .join(' / ') }}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div
+                                v-if="session.room"
+                                class="d-flex align-start flex-shrink-0 text-right"
+                            >
+                                <v-icon
+                                    icon="mdi-map-marker"
+                                    size="small"
+                                    class="mr-1 mt-1"
+                                />
+
+                                <span>{{ session.room.name }}</span>
+                            </div>
+                        </div>
+                    </v-card-text>
+                </v-card>
+            </v-col>
+        </v-row>
+        <v-snackbar
+            v-model="snackbar"
+            :color="snackbarColor"
+            :timeout="3500"
+            location="bottom end"
+        >
+            {{ snackbarMessage }}
+
+            <template #actions>
+                <v-btn
+                    variant="text"
+                    @click="snackbar = false"
+                >
+                    關閉
+                </v-btn>
+            </template>
+        </v-snackbar>
     </v-container>
 </template>
+
+<style scoped>
+.session-cancelled {
+    opacity: 0.65;
+}
+
+.session-speakers {
+    min-width: 0;
+}
+</style>
