@@ -17,6 +17,7 @@ async function request(url, options = {}) {
     try {
         response = await fetch(url, {
             ...options,
+            credentials: 'include',
             headers: {
                 'Content-Type': 'application/json',
                 ...options.headers,
