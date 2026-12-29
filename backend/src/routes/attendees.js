@@ -3,16 +3,12 @@ const pool = require('../db');
 
 const router = express.Router();
 
-// Search attendees by name, phone, ticket code, or company name.
+// Search attendees with optional keyword, check-in status, and pagination.
 router.get('/', async (req, res) => {
     const keyword = String(req.query.q || '').trim();
-
-    if (!keyword) {
-        return res.status(400).json({
-            error: 'MISSING_KEYWORD',
-            message: 'Query parameter q is required',
-        });
-    }
+    const status = String(req.query.status || 'all');
+    const page = Number(req.query.page ?? 1);
+    const limit = Number(req.query.limit ?? 20);
 
     if (keyword.length > 100) {
         return res.status(400).json({
@@ -21,7 +17,69 @@ router.get('/', async (req, res) => {
         });
     }
 
-    const searchPattern = `%${keyword}%`;
+    if (!['all', 'pending', 'checked_in'].includes(status)) {
+        return res.status(400).json({
+            error: 'INVALID_STATUS',
+            message: 'Status must be all, pending, or checked_in',
+        });
+    }
+
+    if (!Number.isSafeInteger(page) || page < 1) {
+        return res.status(400).json({
+            error: 'INVALID_PAGE',
+            message: 'Page must be a positive integer',
+        });
+    }
+
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+        return res.status(400).json({
+            error: 'INVALID_LIMIT',
+            message: 'Limit must be an integer between 1 and 100',
+        });
+    }
+
+    const conditions = [];
+    const values = [];
+
+    if (keyword) {
+        values.push(`%${keyword}%`);
+        conditions.push(`
+            (
+                a.name ILIKE $${values.length}
+                OR a.registered_name ILIKE $${values.length}
+                OR a.phone ILIKE $${values.length}
+                OR a.ticket_code ILIKE $${values.length}
+                OR c.name ILIKE $${values.length}
+            )
+        `);
+    }
+
+    if (status === 'pending') {
+        conditions.push('ci.id IS NULL');
+    } else if (status === 'checked_in') {
+        conditions.push('ci.id IS NOT NULL');
+    }
+
+    const whereClause = conditions.length
+        ? `WHERE ${conditions.join(' AND ')}`
+        : '';
+
+    const countResult = await pool.query(
+        `
+        SELECT COUNT(*)::int AS total
+        FROM attendees a
+        JOIN companies c ON c.id = a.company_id
+        LEFT JOIN check_ins ci ON ci.attendee_id = a.id
+        ${whereClause}
+        `,
+        values
+    );
+
+    const total = countResult.rows[0].total;
+    const totalPages = Math.ceil(total / limit);
+    const offset = (page - 1) * limit;
+
+    const resultValues = [...values, limit, offset];
 
     const result = await pool.query(
         `
@@ -36,20 +94,22 @@ router.get('/', async (req, res) => {
         FROM attendees a
         JOIN companies c ON c.id = a.company_id
         LEFT JOIN check_ins ci ON ci.attendee_id = a.id
-        WHERE
-            a.name ILIKE $1
-            OR a.registered_name ILIKE $1
-            OR a.phone ILIKE $1
-            OR a.ticket_code ILIKE $1
-            OR c.name ILIKE $1
+        ${whereClause}
         ORDER BY a.id
-        LIMIT 20
+        LIMIT $${resultValues.length - 1}
+        OFFSET $${resultValues.length}
         `,
-        [searchPattern]
+        resultValues
     );
 
     res.json({
         data: result.rows,
+        pagination: {
+            page,
+            limit,
+            total,
+            totalPages,
+        },
     });
 });
 
