@@ -1,15 +1,48 @@
 require('dotenv').config();
 
 const express = require('express');
+const session = require('express-session');
+const pgSession = require('connect-pg-simple')(session);
 
+const pool = require('./db');
+
+const authRouter = require('./routes/auth');
 const attendeesRouter = require('./routes/attendees');
 const checkInsRouter = require('./routes/checkIns');
 const sessionsRouter = require('./routes/sessions');
 
+if (!process.env.SESSION_SECRET) {
+    throw new Error('SESSION_SECRET is not configured');
+}
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+if (process.env.NODE_ENV === 'production') {
+    app.set('trust proxy', 1);
+}
+
 app.use(express.json());
+
+app.use(
+    session({
+        name: 'conference.sid',
+        store: new pgSession({
+            pool,
+            tableName: 'session',
+            createTableIfMissing: false,
+        }),
+        secret: process.env.SESSION_SECRET,
+        resave: false,
+        saveUninitialized: false,
+        cookie: {
+            httpOnly: true,
+            sameSite: 'lax',
+            secure: process.env.NODE_ENV === 'production',
+            maxAge: 8 * 60 * 60 * 1000,
+        },
+    })
+);
 
 app.get('/api/health', (req, res) => {
     res.json({
@@ -18,6 +51,7 @@ app.get('/api/health', (req, res) => {
     });
 });
 
+app.use('/api/auth', authRouter);
 app.use('/api/attendees', attendeesRouter);
 app.use('/api/check-ins', checkInsRouter);
 app.use('/api/sessions', sessionsRouter);

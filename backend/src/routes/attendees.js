@@ -1,7 +1,10 @@
+const { requireAuth } = require('../middleware/auth');
+
 const express = require('express');
 const pool = require('../db');
 
 const router = express.Router();
+router.use(requireAuth);
 
 // Search attendees with optional keyword, check-in status, and pagination.
 router.get('/', async (req, res) => {
@@ -159,7 +162,7 @@ router.get('/:ticketCode', async (req, res) => {
 // Change the actual attendee's name while keeping the original registration.
 router.patch('/:ticketCode/name', async (req, res) => {
     const ticketCode = req.params.ticketCode.trim();
-    const { newName, staffUserId } = req.body;
+    const { newName } = req.body;
 
     if (!ticketCode || ticketCode.length > 100) {
         return res.status(400).json({
@@ -176,16 +179,6 @@ router.patch('/:ticketCode/name', async (req, res) => {
         return res.status(400).json({
             error: 'INVALID_NAME',
             message: 'A valid newName is required (maximum 200 characters)',
-        });
-    }
-
-    if (
-        !Number.isSafeInteger(Number(staffUserId))
-        || Number(staffUserId) <= 0
-    ) {
-        return res.status(400).json({
-            error: 'INVALID_STAFF_USER_ID',
-            message: 'A valid staffUserId is required',
         });
     }
 
@@ -221,21 +214,6 @@ router.patch('/:ticketCode/name', async (req, res) => {
         }
 
         const attendee = attendeeResult.rows[0];
-
-        // Verify the staff user exists.
-        const staffResult = await client.query(
-            'SELECT id FROM staff_users WHERE id = $1',
-            [staffUserId]
-        );
-
-        if (staffResult.rowCount === 0) {
-            await client.query('ROLLBACK');
-
-            return res.status(400).json({
-                error: 'STAFF_USER_NOT_FOUND',
-                message: 'Staff user not found',
-            });
-        }
 
         if (attendee.name === normalizedName) {
             await client.query('ROLLBACK');
@@ -274,7 +252,7 @@ router.patch('/:ticketCode/name', async (req, res) => {
                 attendee.id,
                 attendee.name,
                 normalizedName,
-                staffUserId,
+                req.user.id,
             ]
         );
 

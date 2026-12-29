@@ -1,9 +1,5 @@
 const API_BASE_URL = '/api';
 
-// Temporary staff user ID for development.
-// Replace this with the authenticated user ID after login is implemented.
-export const STAFF_USER_ID = 1;
-
 class ApiError extends Error {
     constructor(message, status, code, data = null) {
         super(message);
@@ -115,7 +111,6 @@ export function updateAttendeeName(ticketCode, newName) {
             method: 'PATCH',
             body: JSON.stringify({
                 newName,
-                staffUserId: STAFF_USER_ID,
             }),
         }
     );
@@ -134,7 +129,6 @@ export function checkInAttendee(ticketCode) {
         method: 'POST',
         body: JSON.stringify({
             ticketCode,
-            staffUserId: STAFF_USER_ID,
         }),
     });
 }

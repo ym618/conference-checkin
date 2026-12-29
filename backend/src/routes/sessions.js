@@ -1,3 +1,8 @@
+const {
+    requireAuth,
+    requireRole,
+} = require('../middleware/auth');
+
 const express = require('express');
 const pool = require('../db');
 
@@ -114,7 +119,7 @@ function isValidDate(value) {
 }
 
 // Create a conference session and publish a persistent event.
-router.post('/', async (req, res) => {
+router.post('/', requireAuth, requireRole('admin'), async (req, res) => {
     const {
         title,
         description,
@@ -122,7 +127,6 @@ router.post('/', async (req, res) => {
         startsAt,
         endsAt,
         speakerIds,
-        staffUserId,
     } = req.body || {};
 
     if (
@@ -154,16 +158,6 @@ router.post('/', async (req, res) => {
         return res.status(400).json({
             error: 'INVALID_ROOM_ID',
             message: 'A valid roomId is required',
-        });
-    }
-
-    if (
-        !Number.isSafeInteger(Number(staffUserId))
-        || Number(staffUserId) <= 0
-    ) {
-        return res.status(400).json({
-            error: 'INVALID_STAFF_USER_ID',
-            message: 'A valid staffUserId is required',
         });
     }
 
@@ -209,7 +203,6 @@ router.post('/', async (req, res) => {
         typeof description === 'string' ? description.trim() || null : null;
 
     const normalizedRoomId = Number(roomId);
-    const normalizedStaffUserId = Number(staffUserId);
     const normalizedSpeakerIds = speakerIds.map(Number);
 
     const client = await pool.connect();
@@ -221,34 +214,6 @@ router.post('/', async (req, res) => {
         await client.query(
             'SELECT pg_advisory_xact_lock(20261228, 1)'
         );
-
-        // Verify that the publisher exists and has admin permission.
-        const staffResult = await client.query(
-            `
-            SELECT id, role
-            FROM staff_users
-            WHERE id = $1
-            `,
-            [normalizedStaffUserId]
-        );
-
-        if (staffResult.rowCount === 0) {
-            await client.query('ROLLBACK');
-
-            return res.status(400).json({
-                error: 'STAFF_USER_NOT_FOUND',
-                message: 'Staff user not found',
-            });
-        }
-
-        if (staffResult.rows[0].role !== 'admin') {
-            await client.query('ROLLBACK');
-
-            return res.status(403).json({
-                error: 'FORBIDDEN',
-                message: 'Only administrators can publish session changes',
-            });
-        }
 
         // Verify that the room exists.
         const roomResult = await client.query(
@@ -381,7 +346,7 @@ router.post('/', async (req, res) => {
             [
                 sessionId,
                 JSON.stringify(session),
-                normalizedStaffUserId,
+                req.user.id,
             ]
         );
 
@@ -405,7 +370,7 @@ router.post('/', async (req, res) => {
 });
 
 // Update a conference session and publish a persistent event.
-router.patch('/:id', async (req, res) => {
+router.patch('/:id', requireAuth, requireRole('admin'), async (req, res) => {
     const sessionId = Number(req.params.id);
     const body = req.body;
 
@@ -437,7 +402,6 @@ router.patch('/:id', async (req, res) => {
         'startsAt',
         'endsAt',
         'speakerIds',
-        'staffUserId',
     ];
 
     const unknownFields = Object.keys(body).filter(
@@ -458,18 +422,7 @@ router.patch('/:id', async (req, res) => {
         startsAt,
         endsAt,
         speakerIds,
-        staffUserId,
     } = body;
-
-    if (
-        !Number.isSafeInteger(Number(staffUserId))
-        || Number(staffUserId) <= 0
-    ) {
-        return res.status(400).json({
-            error: 'INVALID_STAFF_USER_ID',
-            message: 'A valid staffUserId is required',
-        });
-    }
 
     const updateFields = [
         'title',
@@ -560,7 +513,6 @@ router.patch('/:id', async (req, res) => {
         });
     }
 
-    const normalizedStaffUserId = Number(staffUserId);
     const normalizedRoomId =
         'roomId' in body ? Number(roomId) : undefined;
     const normalizedSpeakerIds =
@@ -575,34 +527,6 @@ router.patch('/:id', async (req, res) => {
         await client.query(
             'SELECT pg_advisory_xact_lock(20261228, 1)'
         );
-
-        // Verify that the publisher exists and has admin permission.
-        const staffResult = await client.query(
-            `
-            SELECT id, role
-            FROM staff_users
-            WHERE id = $1
-            `,
-            [normalizedStaffUserId]
-        );
-
-        if (staffResult.rowCount === 0) {
-            await client.query('ROLLBACK');
-
-            return res.status(400).json({
-                error: 'STAFF_USER_NOT_FOUND',
-                message: 'Staff user not found',
-            });
-        }
-
-        if (staffResult.rows[0].role !== 'admin') {
-            await client.query('ROLLBACK');
-
-            return res.status(403).json({
-                error: 'FORBIDDEN',
-                message: 'Only administrators can publish session changes',
-            });
-        }
 
         // Lock the session before checking and updating its current state.
         const currentResult = await client.query(
@@ -807,7 +731,7 @@ router.patch('/:id', async (req, res) => {
             [
                 sessionId,
                 JSON.stringify(session),
-                normalizedStaffUserId,
+                req.user.id,
             ]
         );
 
@@ -831,9 +755,8 @@ router.patch('/:id', async (req, res) => {
 });
 
 // Cancel a conference session and publish a persistent event.
-router.post('/:id/cancel', async (req, res) => {
+router.post('/:id/cancel', requireAuth, requireRole('admin'), async (req, res) => {
     const sessionId = Number(req.params.id);
-    const { staffUserId } = req.body || {};
 
     if (
         !Number.isSafeInteger(sessionId)
@@ -845,17 +768,6 @@ router.post('/:id/cancel', async (req, res) => {
         });
     }
 
-    if (
-        !Number.isSafeInteger(Number(staffUserId))
-        || Number(staffUserId) <= 0
-    ) {
-        return res.status(400).json({
-            error: 'INVALID_STAFF_USER_ID',
-            message: 'A valid staffUserId is required',
-        });
-    }
-
-    const normalizedStaffUserId = Number(staffUserId);
     const client = await pool.connect();
 
     try {
@@ -865,34 +777,6 @@ router.post('/:id/cancel', async (req, res) => {
         await client.query(
             'SELECT pg_advisory_xact_lock(20261228, 1)'
         );
-
-        // Verify that the publisher exists and has admin permission.
-        const staffResult = await client.query(
-            `
-            SELECT id, role
-            FROM staff_users
-            WHERE id = $1
-            `,
-            [normalizedStaffUserId]
-        );
-
-        if (staffResult.rowCount === 0) {
-            await client.query('ROLLBACK');
-
-            return res.status(400).json({
-                error: 'STAFF_USER_NOT_FOUND',
-                message: 'Staff user not found',
-            });
-        }
-
-        if (staffResult.rows[0].role !== 'admin') {
-            await client.query('ROLLBACK');
-
-            return res.status(403).json({
-                error: 'FORBIDDEN',
-                message: 'Only administrators can publish session changes',
-            });
-        }
 
         // Lock the session row before checking its current status.
         const sessionResult = await client.query(
@@ -992,7 +876,7 @@ router.post('/:id/cancel', async (req, res) => {
             [
                 sessionId,
                 JSON.stringify(session),
-                normalizedStaffUserId,
+                req.user.id,
             ]
         );
 

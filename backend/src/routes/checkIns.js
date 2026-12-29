@@ -1,11 +1,13 @@
+const { requireAuth } = require('../middleware/auth');
+
 const express = require('express');
 const pool = require('../db');
 
 const router = express.Router();
 
 // Check in an attendee using their ticket code.
-router.post('/', async (req, res) => {
-    const { ticketCode, staffUserId } = req.body;
+router.post('/', requireAuth, async (req, res) => {
+    const { ticketCode } = req.body;
 
     if (
         typeof ticketCode !== 'string'
@@ -18,35 +20,10 @@ router.post('/', async (req, res) => {
         });
     }
 
-    if (
-        !Number.isSafeInteger(Number(staffUserId))
-        || Number(staffUserId) <= 0
-    ) {
-        return res.status(400).json({
-            error: 'INVALID_STAFF_USER_ID',
-            message: 'A valid staffUserId is required',
-        });
-    }
-
     const client = await pool.connect();
 
     try {
         await client.query('BEGIN');
-
-        // Verify the staff user exists.
-        const staffResult = await client.query(
-            'SELECT id FROM staff_users WHERE id = $1',
-            [staffUserId]
-        );
-
-        if (staffResult.rowCount === 0) {
-            await client.query('ROLLBACK');
-
-            return res.status(400).json({
-                error: 'STAFF_USER_NOT_FOUND',
-                message: 'Staff user not found',
-            });
-        }
 
         // Find the attendee by ticket code.
         const attendeeResult = await client.query(
@@ -81,7 +58,10 @@ router.post('/', async (req, res) => {
             ON CONFLICT (attendee_id) DO NOTHING
             RETURNING id, checked_in_at
             `,
-            [attendee.id, staffUserId]
+            [
+                attendee.id,
+                req.user.id,
+            ]
         );
 
         if (checkInResult.rowCount === 0) {
