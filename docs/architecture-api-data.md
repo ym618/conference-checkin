@@ -19,7 +19,7 @@ flowchart LR
 - **Frontend**：Vue 3 + Vuetify 3，已完成登入、參加者查詢／管理、報到及 Admin 議程管理等主要介面，參加者議程頁已整合 SSE 即時更新。
 - **Backend**：Node.js + Express 5，處理 REST API、資料交易、角色權限檢查及 SSE。
 - **Database**：Neon PostgreSQL，保存參加者、票券、報到、工作人員、議程及異動事件。
-- **SSE**：由 Backend 讀取 PostgreSQL 中已持久化的場次異動事件，提供即時更新及斷線補送。
+- **SSE**：由 Backend 讀取 PostgreSQL 中已持久化的場次異動事件，提供即時更新及斷線補送。\n- **Offline cache**：開發分支已加入 Service Worker，快取公開議程 API 最近一次成功回應及必要前端資源；離線時顯示快取時間及非最新提示。
 - **Excel 匯入**：預計提供報名資料匯入流程，目前尚未實作。
 
 目前已完成 Session-based 工作人員登入、角色權限、參加者查詢／姓名更換／現場報名／報到、議程查詢、Admin 場次管理及 SSE 即時更新等主要功能。GitHub Actions CI #11 已通過後端整合測試與前端 production build；系統已部署至 Render，並連接既有 Neon PostgreSQL。8 個櫃台負載、弱網路、多 client 及正式環境 SSE 長連線驗收仍待完成。
