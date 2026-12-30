@@ -89,3 +89,5 @@
 - AI 協助新增 8 張不同票券同時報到，以及使用舊 Last-Event-ID 補送報到 SSE 事件的整合測試。
 - 人工驗收已確認 iPhone Chrome QR Code 掃描及跨工作人員報到狀態同步；自動化新增案例仍以 GitHub Actions 實際結果為準。
 - 離線、Slow 4G、8 櫃台操作及報到耗時量測仍列為人工驗收項目，未執行前不標示為通過。
+
+- GitHub Actions CI #98 已通過新增的 8 張不同票券併發報到、報到 SSE 舊游標補送測試，以及前端 production build。
