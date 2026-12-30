@@ -96,4 +96,4 @@ TEST_DATABASE_URL="postgresql://..." npm test
 - 已部署 Render，公開議程、登入及報到流程已由使用者實際驗證。
 - iPhone Chrome QR Code 掃描已由使用者確認可用。
 - 跨工作人員報到即時同步已在正式環境驗證。
-- GitHub Actions CI 已通過同票券併發、8 張不同票券並行及報到 SSE 補送測試。使用者已確認 SSE 斷線重連成功，並確認 Slow 4G 下公開議程可載入；離線快取實際斷網驗收及 8 櫃台現場操作尚未完成。詳見 [測試計畫](docs/test-plan.md)。
+- GitHub Actions CI #107 已通過離線登入初始化修正及前端 production build；CI #98 已通過同票券併發、8 張不同票券並行及報到 SSE 補送測試。使用者已確認 SSE 斷線重連、Slow 4G 載入，以及完全離線後重新整理仍可顯示快取議程。8 櫃台現場操作未進行人工驗收，併發情境由 CI 自動化測試涵蓋。詳見 [測試計畫](docs/test-plan.md)。
