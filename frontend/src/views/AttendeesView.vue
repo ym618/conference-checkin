@@ -412,39 +412,40 @@ async function performCheckIn() {
 }
 
 
-// Keep every staff screen in sync with committed check-ins.
+// Update only attendee records already visible on this staff screen.
 let checkInEventSource = null;
 
-async function refreshCheckInState(ticketCode = '') {
-    await refreshSearchResults();
+function applyCheckInEvent(data) {
+    if (!data?.ticketCode || !data.checkedInAt) {
+        return;
+    }
+
+    const attendee = searchResults.value.find(
+        (item) => item.ticket_code === data.ticketCode
+    );
+
+    if (attendee) {
+        attendee.checked_in_at = data.checkedInAt;
+    }
 
     if (
-        ticketCode
-        && detailDialog.value
-        && selectedTicketCode.value === ticketCode
+        detailDialog.value
+        && selectedTicketCode.value === data.ticketCode
+        && selectedAttendee.value
     ) {
-        await loadAttendee(ticketCode);
+        selectedAttendee.value.checked_in_at = data.checkedInAt;
     }
 }
 
 onMounted(() => {
     checkInEventSource = new EventSource('/api/check-ins/events');
 
-    checkInEventSource.addEventListener('check-in', async (event) => {
+    checkInEventSource.addEventListener('check-in', (event) => {
         try {
-            const data = JSON.parse(event.data);
-
-            await refreshCheckInState(data.ticketCode);
+            applyCheckInEvent(JSON.parse(event.data));
         } catch (error) {
             console.error('Failed to process check-in event:', error);
         }
-    });
-
-    // Reconcile the current screen after initial connection or reconnection.
-    checkInEventSource.addEventListener('open', () => {
-        refreshCheckInState(selectedTicketCode.value).catch((error) => {
-            console.error('Failed to refresh after check-in stream opened:', error);
-        });
     });
 });
 
