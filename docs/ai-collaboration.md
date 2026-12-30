@@ -81,3 +81,11 @@
 - AI 協助新增 GitHub Actions PostgreSQL 測試服務及 Render Blueprint。
 - AI 協助新增議程最後成功同步時間顯示，以及需求探索摘要文件。
 - 人工已確認 GitHub Actions CI #11 通過、Render 展示服務上線、`/api/health` 正常及 40 場正式議程可顯示；弱網路、8 櫃台負載、SSE 多 client 與 Backend 重啟驗收仍待完成。尚未通過的檢查不得標示為已通過。
+
+
+## 追加紀錄：交付文件與報到同步測試（2026-12-30）
+
+- AI 協助依實際交付範圍精簡 README、工程假設及測試計畫，移除已取消功能的待辦描述。
+- AI 協助新增 8 張不同票券同時報到，以及使用舊 Last-Event-ID 補送報到 SSE 事件的整合測試。
+- 人工驗收已確認 iPhone Chrome QR Code 掃描及跨工作人員報到狀態同步；自動化新增案例仍以 GitHub Actions 實際結果為準。
+- 離線、Slow 4G、8 櫃台操作及報到耗時量測仍列為人工驗收項目，未執行前不標示為通過。
