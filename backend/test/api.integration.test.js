@@ -46,6 +46,7 @@ test('API integration: session publishing and concurrent check-in', {
     let staffId;
     let companyId;
     let attendeeId;
+    let onSiteAttendeeId;
     let roomId;
     let createdSessionId;
     let server;
@@ -87,6 +88,13 @@ test('API integration: session publishing and concurrent check-in', {
             await pool.query(
                 'DELETE FROM attendees WHERE id = $1',
                 [attendeeId]
+            );
+        }
+
+        if (onSiteAttendeeId) {
+            await pool.query(
+                'DELETE FROM attendees WHERE id = $1',
+                [onSiteAttendeeId]
             );
         }
 
@@ -242,6 +250,46 @@ test('API integration: session publishing and concurrent check-in', {
             updateEvent.rows[1].payload.title,
             `Updated Test Session ${suffix}`
         );
+    });
+
+    await t.test('staff can create an on-site registration and reuse an existing company', async () => {
+        const response = await fetch(`${baseUrl}/api/attendees/on-site`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Cookie: cookie,
+            },
+            body: JSON.stringify({
+                companyName: companyName.toLocaleLowerCase('en'),
+                name: 'On-site Test Attendee',
+                phone: '0912345678',
+            }),
+        });
+
+        assert.equal(response.status, 201);
+        const result = await response.json();
+        onSiteAttendeeId = result.data.id;
+
+        assert.equal(result.data.company_name, companyName);
+        assert.equal(result.data.registered_name, 'On-site Test Attendee');
+        assert.equal(result.data.name, 'On-site Test Attendee');
+        assert.equal(result.data.phone, '0912345678');
+        assert.match(result.data.ticket_code, /^ONSITE-\d{8}-[A-F0-9]{16}$/);
+        assert.equal(result.data.checked_in_at, null);
+
+        const stored = await pool.query(
+            `
+            SELECT company_id, registered_name, name, ticket_code
+            FROM attendees
+            WHERE id = $1
+            `,
+            [onSiteAttendeeId]
+        );
+
+        assert.equal(stored.rowCount, 1);
+        assert.equal(String(stored.rows[0].company_id), String(companyId));
+        assert.equal(stored.rows[0].registered_name, 'On-site Test Attendee');
+        assert.equal(stored.rows[0].name, 'On-site Test Attendee');
     });
 
     await t.test('two simultaneous check-in requests create exactly one record', async () => {

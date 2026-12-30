@@ -20,9 +20,10 @@ flowchart LR
 - **Backend**：Node.js + Express 5，處理 REST API、資料交易、角色權限檢查及 SSE。
 - **Database**：Neon PostgreSQL，保存參加者、票券、報到、工作人員、議程及異動事件。
 - **SSE**：由 Backend 讀取 PostgreSQL 中已持久化的場次異動事件，提供即時更新及斷線補送。
+- **Offline cache**：開發分支已加入 Service Worker，使用版本化 Cache Storage 快取公開議程 API 最近一次成功回應及必要前端資源；離線時顯示快取時間及非最新提示。更新版本時切換快取名稱，避免沿用舊版前端資源。
 - **Excel 匯入**：預計提供報名資料匯入流程，目前尚未實作。
 
-目前已完成 Session-based 工作人員登入、角色權限、參加者查詢／姓名更換／報到、議程查詢、Admin 場次管理及 SSE 即時更新等主要功能。GitHub Actions CI #11 已通過後端整合測試與前端 production build；系統已部署至 Render，並連接既有 Neon PostgreSQL。8 個櫃台負載、弱網路、多 client 及正式環境 SSE 長連線驗收仍待完成。
+目前已完成 Session-based 工作人員登入、角色權限、參加者查詢／姓名更換／現場報名／報到、議程查詢、Admin 場次管理及 SSE 即時更新等主要功能。GitHub Actions CI #11 已通過後端整合測試與前端 production build；系統已部署至 Render，並連接既有 Neon PostgreSQL。8 個櫃台負載、弱網路、多 client 及正式環境 SSE 長連線驗收仍待完成。
 
 ## 2. 即時機制：SSE
 
@@ -138,7 +139,11 @@ Migration 001～006 已完成，主要資料表、索引、約束及 `session.re
 
 同公司更換實際出席者時，保留 `attendees.id`、`company_id` 及 `ticket_code`，更新實際出席者資料，並新增 `attendee_changes` 稽核紀錄。不得將票券轉給其他公司。
 
-目前已實作姓名更換 API，並手動驗證原始姓名、目前姓名及更換歷程均正確保存。
+目前已實作姓名更換 API，並手動驗證原始姓名、目前姓名及更換歷程均正確保存。公司歸屬由現場人員確認，系統不額外驗證。
+
+現場報名由已登入的 `staff` 或 `admin` 建立；API 會以公司名稱（不區分大小寫）沿用既有公司，若查無則建立公司，再新增 attendee 名額及唯一票券代碼。建立報名不會自動報到，櫃台需確認資料後再執行既有報到流程。
+
+票券明細頁以 `qrcode-generator` 將票券編號產生為可下載的 QR Code；櫃台使用 `qr-scanner` 透過裝置後置相機掃描，辨識成功後僅開啟票券明細，不直接報到。相機權限及 HTTPS 為瀏覽器掃描的必要條件。
 
 ### 3.2 報到
 
@@ -214,7 +219,7 @@ Migration 001～006 已完成，主要資料表、索引、約束及 `session.re
 
 | Method | Endpoint | 權限 | 說明 |
 |---|---|---|---|
-| POST | `/api/attendees` | `staff`、`admin` | 建立現場報名名額及票券資料 |
+| POST | `/api/attendees/on-site` | `staff`、`admin` | 建立現場報名；公司名稱及姓名必填、手機選填；沿用或建立公司並產生票券代碼 |
 
 參加者查詢、姓名更換及報到 API 均要求登入，操作者身分由後端 session 取得。
 

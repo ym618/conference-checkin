@@ -19,6 +19,8 @@ const loading = ref(false);
 const errorMessage = ref('');
 const connectionStatus = ref('disconnected');
 const lastUpdatedAt = ref(null);
+const isOnline = ref(typeof navigator === 'undefined' ? true : navigator.onLine);
+const usingOfflineCache = ref(false);
 
 let requestId = 0;
 let eventSource = null;
@@ -181,7 +183,15 @@ async function loadSessions() {
 
         sessions.value = sortSessions(result.data);
         eventCursor.value = result.eventCursor;
-        lastUpdatedAt.value = new Date();
+        usingOfflineCache.value = result.fromCache;
+
+        if (result.fromCache) {
+            if (result.cachedAt) {
+                lastUpdatedAt.value = result.cachedAt;
+            }
+        } else {
+            lastUpdatedAt.value = new Date();
+        }
 
         connectEventSource(result.eventCursor);
     } catch (error) {
@@ -191,6 +201,7 @@ async function loadSessions() {
 
         errorMessage.value = error.message;
         sessions.value = [];
+        usingOfflineCache.value = false;
         showSnackbar(`無法取得議程資料：${error.message}`, 'error');
     } finally {
         if (currentRequestId === requestId) {
@@ -414,11 +425,24 @@ async function handleSnackbarClick() {
     highlightSession(session.id);
 }
 
+function handleOnline() {
+    isOnline.value = true;
+    loadSessions();
+}
+
+function handleOffline() {
+    isOnline.value = false;
+}
+
 onMounted(() => {
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
     loadSessions();
 });
 
 onUnmounted(() => {
+    window.removeEventListener('online', handleOnline);
+    window.removeEventListener('offline', handleOffline);
     closeEventSource();
 
     if (highlightTimer) {
@@ -514,6 +538,19 @@ onUnmounted(() => {
                 />
             </v-col>
         </v-row>
+
+        <v-alert
+            v-if="usingOfflineCache || !isOnline"
+            type="warning"
+            variant="tonal"
+            class="mb-4"
+        >
+            目前顯示的是上次成功載入的議程快取，可能不是最新版本。
+            <span v-if="lastUpdatedAt">
+                快取時間：{{ formatLastUpdated(lastUpdatedAt) }}。
+            </span>
+            網路恢復後會自動重新取得最新議程。
+        </v-alert>
 
         <v-alert
             v-if="errorMessage"
