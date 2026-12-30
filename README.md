@@ -1,6 +1,6 @@
 # Conference Check-in & Live Agenda
 
-> 專案狀態：Backend 基礎 API、參加者報到、場次異動發布及 SSE 即時更新與斷線補送已完成初步實作及手動驗證；Frontend 議程查詢與 SSE 即時更新畫面已實作，工作人員業務介面、登入驗證、自動化測試及部署仍待完成。
+> 專案狀態：已完成參加者議程查詢與即時更新、工作人員登入及角色權限、參加者管理與報到、Admin 議程管理等主要功能。場次固定日期／時段驗證及取消場次恢復功能已實作並完成手動驗證；Frontend Production Build 已通過。自動化測試、完整併發／弱網路驗收及正式部署仍待完成。
 > 專案目標：為兩天、約 2,000 人、4 個會議廳的研討會，提供參加者議程查詢、即時場次異動，以及工作人員報到管理功能。
 
 ## 1. 專案背景
@@ -14,7 +14,7 @@
 ### 2.1 活動與資料
 
 - 活動為期 2 天、4 個廳同時進行，約 40 場次、60 位講者、2,000 位參加者。
-- 報名資料來源為 Google 表單匯出的 Excel。
+- 報名資料來源為 Google 表單匯出的 Excel；Excel 批次匯入流程目前尚未實作。
 - 現場可能有臨時報名，過往約 80 人。
 - 會場 Wi-Fi 在使用人數多時可能不穩定。
 
@@ -22,7 +22,7 @@
 
 - 參加者報到一次後，兩天皆有效；當日離場再入場及第二天入場，都只需出示識別證，不必重新報到。
 - 同公司可以更換實際出席者；現場必須將資料改成實際到場者姓名，不接受他人代領，也不允許跨公司更換。
-- 預計提供 QR Code，亦須保留姓名或手機查詢方式；同名同姓時以公司協助辨識。
+- 目前提供票券代碼查詢；QR Code 掃描及 Excel 匯入不應視為已完成。
 - 不要求參加者安裝 App。
 - 參加者主要使用手機，可能在移動中單手查看議程。
 
@@ -31,15 +31,24 @@
 - 參加者開啟議程頁面時，異動應自動出現，不需手動重新整理。
 - 離開頁面後再次開啟，必須取得最新資訊。
 - 未開啟頁面時主動推播是加分項，不是必要條件。
-- 異動類型包含換廳、時間調整、講者更換及場次取消。
+- 異動類型包含換廳、時間調整、講者更換及場次取消；已取消場次可由 Admin 恢復。
 - 只有 2–3 位大會工作人員可以發布異動；講者及各廳現場人員不能自行發布。
-- 議程每筆場次均以有底色的標籤顯示開始日期及星期；活動第一天與第二天使用不同顏色。日期篩選提供「全部日期」、「活動第一天」及「活動第二天」，預設為全部日期。講者資訊靠左、會議室靠右排列；未指定講者或會議室時，不顯示對應欄位。
-- 收到新增、修改或取消場次的即時事件時，以 Snackbar 顯示短暫提示；載入失敗時也顯示錯誤提示，並保留畫面上的錯誤訊息及重試操作。
+- 活動日期限制為 2026/12/28、2026/12/29；場次時間限制為以下八個時段：
+  - 08:00–08:50
+  - 09:00–09:50
+  - 10:10–11:00
+  - 11:10–12:00
+  - 14:00–14:50
+  - 15:00–15:50
+  - 16:10–17:00
+  - 17:10–18:00
+- 議程每筆場次以有底色的標籤顯示開始日期及星期；日期篩選提供全部日期、活動第一天及活動第二天，預設為全部日期。
+- 收到新增、修改、取消或恢復場次的即時事件時，以 Snackbar 顯示提示；載入失敗時顯示錯誤訊息及重試操作。
 
 ### 2.4 工作人員
 
-- 櫃台人員負責查詢名單、修改實際出席者姓名、處理現場報名及執行報到，不可發布場次異動。
-- 2–3 位異動發布人員同時具有報到支援權限。
+- `staff` 櫃台人員負責查詢名單、修改實際出席者姓名、處理現場報名及執行報到，不可發布場次異動。
+- `admin` 大會異動管理人員可執行櫃台作業，並管理場次。
 - 櫃台可能使用工作人員自己的手機或租用平板；異動發布人員主要使用手機。
 
 ## 3. 作業要求與驗收目標
@@ -58,27 +67,27 @@
 
 ## 4. 角色與權限
 
-| 角色 | 查詢參加者 | 建立／修改參加者資料 | 執行報到 | 發布場次異動 |
+| 角色 | 查詢參加者 | 建立／修改參加者資料 | 執行報到 | 發布／管理場次 |
 |---|---:|---:|---:|---:|
 | 參加者 | 公開議程 | 否 | 否 | 否 |
 | `staff` 櫃台人員 | 是 | 是 | 是 | 否 |
 | `admin` 大會異動管理人員 | 是 | 是 | 是 | 是 |
 
-權限必須由伺服器端驗證；前端隱藏按鈕不能視為權限控管。
+權限由伺服器端驗證；前端隱藏按鈕不能視為權限控管。登入狀態由 Backend session 驗證，管理 API 另依角色限制。
 
 ## 5. 技術架構
 
 | 層次 | 採用技術 | 狀態 |
 |---|---|---|
 | Runtime | Node.js v26 | 已使用 |
-| Backend | Express 5 | 已實作 |
-| Frontend | Vue 3、Vuetify 3、Vite | 議程查詢、日期／會議室篩選及 SSE 即時更新畫面已實作；工作人員介面尚待實作 |
+| Backend | Express 5 | REST API、登入驗證、角色權限及 SSE 已實作 |
+| Frontend | Vue 3、Vuetify 3、Vite | 議程、登入、參加者管理、Admin 場次管理介面已實作 |
 | Database | Neon 託管 PostgreSQL | 已建立並成功連線 |
 | Database driver | `pg` | 已使用 |
-| Migration | 原生 SQL + Node.js migration runner | 004 份 migration 已執行及驗證 |
-| API | REST | 參加者、報到及場次 API 已實作並手動驗證 |
-| Realtime | Server-Sent Events（SSE） | 已實作即時推送及斷線補送，手動測試通過 |
-| Deployment | Render（候選） | 尚未定案及驗證 |
+| Migration | 原生 SQL + Node.js migration runner | Migration 001–006 已建立；已執行的版本由資料庫紀錄 |
+| API | REST | 參加者、報到、登入、議程及管理 API 已實作 |
+| Realtime | Server-Sent Events（SSE） | 事件持久化、即時推送及斷線補送已實作並手動驗證 |
+| Deployment | 尚未定案 | 尚未部署及驗證 |
 
 ### 5.1 主要技術決策
 
@@ -86,7 +95,7 @@
 - 使用 Neon PostgreSQL，開發與 DEMO 預計共用同一個資料庫，不需在 Windows 本機安裝資料庫服務。
 - 使用 `pg` 直接執行 SQL，不使用 ORM；Schema 變更以 migration 管理。
 - 使用 Vue 3 + Vuetify 3 + Vite 建置前端。
-- 使用 SSE 傳送伺服器端場次異動。異動先寫入 PostgreSQL，成功提交後再推送；以持久化事件 ID 支援斷線補送。
+- 使用 SSE 傳送伺服器端場次異動。異動先寫入 PostgreSQL，成功提交後再由 SSE polling 推送；以持久化事件 ID 支援斷線補送。
 - 初版以單一 Node.js instance 為目標，不先引入 Redis 或其他訊息中介層。
 
 詳細決策見 [`docs/technical-decisions.md`](docs/technical-decisions.md)。
@@ -109,22 +118,20 @@
 | `session_events` | 持久化場次異動事件及 SSE 補送依據 |
 | `schema_migrations` | migration runner 的執行紀錄 |
 
-報到狀態由 `check_ins` 的唯一外鍵約束保證；同一張票券不能建立第二筆報到。場次目前狀態以 `sessions` 及其關聯資料為準，`session_events` 保存異動歷程。
+報到狀態由 `check_ins` 的唯一約束保證；同一張票券不能建立第二筆報到。場次目前狀態以 `sessions` 及其關聯資料為準，`session_events` 保存異動歷程。
 
-### 6.1 目前資料庫實作進度
+### 6.1 Migration 清單
 
-已建立並執行以下 migration：
+| Migration | 用途 |
+|---|---|
+| `001_create_companies_and_staff_users.sql` | 建立公司及工作人員資料表 |
+| `002_create_attendees_and_check_ins.sql` | 建立參加者、出席者異動及報到資料表 |
+| `003_create_conference_schedule.sql` | 建立會議室、講者及議程相關資料表 |
+| `004_create_session_events.sql` | 建立場次異動事件資料表 |
+| `005_create_sessions.sql` | 建立 PostgreSQL session store 資料表 |
+| `006_allow_session_restored_event.sql` | 將 `session.restored` 納入事件類型限制 |
 
-| Migration | 建立資料表 | 狀態 |
-|---|---|---|
-| `001_create_companies_and_staff_users.sql` | `companies`、`staff_users` | 已執行及驗證 |
-| `002_create_attendees_and_check_ins.sql` | `attendees`、`attendee_changes`、`check_ins` | 已執行及驗證 |
-| `003_create_conference_schedule.sql` | `rooms`、`speakers`、`sessions`、`session_speakers` | 已執行及驗證 |
-| `004_create_session_events.sql` | `session_events` | 已執行及驗證 |
-
-另外建立 `schema_migrations`，記錄已執行的 migration。
-
-Migration runner 已驗證首次執行成功，重複執行會略過已套用的版本。
+Migration runner 透過 `schema_migrations` 記錄已套用版本；執行時會略過已記錄的 migration。Migration 006 已在目前開發資料庫執行，不應手動重複執行。
 
 ## 7. API 與流程文件
 
@@ -143,6 +150,7 @@ Migration runner 已驗證首次執行成功，重複執行會略過已套用的
 - 複雜的座位選擇、付款、票券轉售或退款流程。
 - 未經需求支持的社交、聊天室或個人化推薦功能。
 - 初版多 Node.js instance 的跨程序即時廣播；若部署需求改變再評估 PostgreSQL LISTEN/NOTIFY 或訊息中介層。
+- Excel 批次匯入及 QR Code 掃描流程，目前不列為已完成實作。
 
 ## 9. 本機開發環境
 
@@ -191,36 +199,33 @@ npm install
 npm run dev
 ```
 
-Vite 開發伺服器會將 `/api` 請求 proxy 至 `http://localhost:3000`。以前端顯示 API health check 成功，可確認前後端基本連線。
+Vite 開發伺服器會將 `/api` 請求 proxy 至 `http://localhost:3000`。
 
-### 9.5 目前可執行的驗證
+### 9.5 目前已完成的手動驗證
 
-Backend：
+**Backend 與資料庫**
 
-```bash
-cd backend
-npm run db:test
-npm run db:migrate
-npm run dev
-```
-
-目前已完成並手動驗證：
 - PostgreSQL 連線及 migration 執行。
-- 參加者搜尋、票券查詢及更換實際出席者。
-- 更換出席者歷程查詢。
+- 參加者搜尋、票券查詢、更換實際出席者及異動歷程查詢。
 - 報到成功、重複報到及報到狀態查詢。
 - 議程查詢及日期、會議室篩選。
-- 新增、修改及取消場次。
-- admin 與 staff 的場次異動權限區分。
-- SSE 即時推送 session.created、session.updated、session.cancelled。
-- SSE 使用 Last-Event-ID 進行斷線補送及非法游標驗證。
-以上為目前已執行的手動驗證，不代表已具備自動化測試或完整併發測試。
+- 場次新增、修改、取消及 Admin 恢復。
+- 場次日期／時段驗證：允許的活動日期與時段可正常建立；不允許日期或時段回傳 HTTP 400。
+- 登入、登出、登入狀態查詢，以及 Admin／Staff 角色權限。
+- Admin 可恢復已取消場次；非 Admin 回傳 HTTP 403、未登入回傳 HTTP 401、恢復非取消場次回傳 HTTP 409。
+- SSE 即時推送及 Last-Event-ID 斷線補送；非法游標回傳 HTTP 400。
+- SSE 收到 `session.created`、`session.updated`、`session.cancelled` 及 `session.restored` 事件。
 
-前端議程畫面已完成本機手動驗證：
-- 每筆場次以不同底色標籤顯示開始日期及星期；日期篩選提供全部日期、活動第一天及活動第二天，預設顯示全部日期。講者與會議室排列於同一行兩端。
-- 收到場次新增、修改及取消事件時即時更新畫面，並以 Snackbar 顯示提示。
-- Backend 中斷時顯示重新連線狀態；Backend 恢復後，SSE 自動重新連線並恢復即時更新。
-- 載入失敗時顯示錯誤訊息，並提供重試操作。
+**Frontend**
+
+- 登入及依角色顯示管理功能。
+- 參加者管理及報到操作介面。
+- Admin 場次管理、新增／修改／取消及恢復場次介面。
+- 議程日期／會議室篩選、SSE 即時更新及事件提示。
+- Backend 中斷時顯示連線狀態，恢復後自動重新連線。
+- Frontend production build 已成功。
+
+以上是已執行的手動驗證與建置檢查，不代表已具備自動化測試或完整併發、壓力及弱網路測試。
 
 ## 10. 專案目錄
 
@@ -232,28 +237,32 @@ conference-checkin/
 │   │       ├── 001_create_companies_and_staff_users.sql
 │   │       ├── 002_create_attendees_and_check_ins.sql
 │   │       ├── 003_create_conference_schedule.sql
-│   │       └── 004_create_session_events.sql
-│   ├── src/
-│   │   ├── routes/
-│   │   │   ├── attendees.js
-│   │   │   └── checkIns.js
-│   │   ├── db.js
-│   │   ├── migrate.js
-│   │   ├── server.js
-│   │   └── test-db.js
-│   ├── .env                  # 本機機密，不提交 Git
-│   ├── .env.example
-│   ├── package.json
-│   └── package-lock.json
+│   │       ├── 004_create_session_events.sql
+│   │       ├── 005_create_sessions.sql
+│   │       └── 006_allow_session_restored_event.sql
+│   └── src/
+│       ├── routes/
+│       │   ├── attendees.js
+│       │   ├── auth.js
+│       │   ├── checkIns.js
+│       │   ├── rooms.js
+│       │   ├── sessions.js
+│       │   └── speakers.js
+│       ├── db.js
+│       ├── migrate.js
+│       ├── server.js
+│       └── test-db.js
 ├── frontend/
-│   ├── public/
-│   ├── src/
-│   │   ├── App.vue
-│   │   ├── main.js
-│   │   └── style.css
-│   ├── vite.config.js
-│   ├── package.json
-│   └── package-lock.json
+│   └── src/
+│       ├── services/
+│       ├── stores/
+│       ├── views/
+│       │   ├── AdminSessionsView.vue
+│       │   ├── AttendeesView.vue
+│       │   ├── LoginView.vue
+│       │   └── ScheduleView.vue
+│       ├── App.vue
+│       └── main.js
 ├── docs/
 │   ├── ai-collaboration.md
 │   ├── architecture-api-data.md
@@ -266,21 +275,21 @@ conference-checkin/
 └── .gitignore
 ```
 
-## 11. 驗收重點
+## 11. 尚待驗收的項目
 
-- 同一張識別證由兩個櫃台同時報到時，只有一筆成功。
-- 重複報到會得到明確結果，不會重複建立紀錄。
-- 非 `admin` 呼叫場次異動發布 API 時，伺服器拒絕操作。
-- 參加者開啟議程期間，場次異動能自動反映。
-- 網路中斷後重新連線，能補回中斷期間的異動；若事件游標失效，能重新取得完整最新議程。
-- Slow 4G 下仍能載入議程主要內容，並辨識資料是否為最新。
-- 報到流程以自動化測試及實際操作量測，確認是否符合 3 秒目標。
+- 同一張識別證由兩個櫃台同時報到時，只有一筆成功；目前已驗證重複報到，但真正的併發請求測試仍待補。
+- 8 個櫃台同時作業及報到流程 3 秒目標，尚未完成負載與實測。
+- SSE 多 client、伺服器重啟後補送及長時間連線，仍需進一步驗證。
+- 議程 snapshot 與 SSE eventCursor 已透過共用 advisory lock 實作銜接；競爭條件測試仍待補。
+- Chrome DevTools Slow 4G、離線及恢復連線情境尚未完整驗收。
+- 自動化測試尚未完成。
+- 正式部署平台及可操作 DEMO 網址尚未定案。
 
 ## 12. 作業資訊（完成後補齊）
 
 - 實際投入時間：`[完成後填寫]`
 - 可操作網址：`[部署後填寫]`
-- GitHub Repository：`[填入 Repo URL]`
+- GitHub Repository：`https://github.com/ym618/conference-checkin`
 - 部署平台：`[確認後填寫]`
 
 AI 使用及人工審查紀錄見 [`docs/ai-collaboration.md`](docs/ai-collaboration.md)。只記錄實際發生的使用情況，不預先填寫尚未發生的錯誤或成果。
