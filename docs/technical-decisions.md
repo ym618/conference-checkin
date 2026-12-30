@@ -130,7 +130,7 @@ Migration：
 
 前端以手機優先設計。參加者議程需能在單手操作情境下快速瀏覽；工作人員報到介面需降低搜尋、確認及報到所需步驟。
 
-目前已完成登入、參加者管理／報到、Admin 議程管理及公開議程；`ScheduleView.vue` 已整合 EventSource。Service Worker 已快取公開議程與必要前端資源，使用者已確認 Slow 4G 下公開議程可載入；離線時重新整理並讀取快取的完整驗收仍待執行。報到 SSE 會更新其他工作人員目前頁面中已載入的票券狀態。
+目前已完成登入、參加者管理／報到、Admin 議程管理及公開議程；`ScheduleView.vue` 已整合 EventSource。Service Worker 已快取公開議程與必要前端資源，使用者已確認 Slow 4G 下公開議程可載入，並完成完全離線後重新整理、仍顯示快取議程的人工驗收。Router 登入初始化已調整為：公開頁面在離線驗證失敗時仍可繼續載入，受保護頁面仍要求正常驗證。報到 SSE 會更新其他工作人員目前頁面中已載入的票券狀態。
 
 ## 6. Repository 與部署架構
 
@@ -327,10 +327,10 @@ Session-based authentication 使用 `SESSION_SECRET`；Render 部署透過環境
 | SSE heartbeat | 檢查 keep-alive comment | 已手動驗證 |
 | SSE 多 client | 多個瀏覽器同時接收異動 | 尚未測試 |
 | 伺服器重啟補送 | 重啟後依資料庫事件補送 | 設計支援，實際重啟測試待補 |
-| 弱網路 | Chrome DevTools Slow 4G 與離線情境 | 使用者已確認 Slow 4G 下議程可載入；離線快取重新整理驗收仍待執行 |
+| 弱網路 | Chrome DevTools Slow 4G 與離線情境 | Slow 4G 議程載入及完全離線重新整理讀取快取均已由使用者驗收通過 |
 | 前端 SSE 整合 | 使用 EventSource 接收及更新議程 | 報到即時同步已在正式環境驗收；使用者已確認斷線重連成功，多 client 長時間連線仍待補 |
 | 登入與正式權限 | Session-based 登入及後端角色檢查 | 已實作並手動驗證 |
-| DEMO 部署 | 驗證服務啟動、DB 連線、SSE 及環境變數 | 已部署；health check、公開議程及 40 場正式資料已確認；Render SSE 長連線及重連仍待測 |
+| DEMO 部署 | 驗證服務啟動、DB 連線、SSE 及環境變數 | 已部署；health check、公開議程及 40 場正式資料已確認；報到 SSE 同步及斷線重連已驗收 |
 
 上述狀態區分自動化測試、人工驗收及尚待執行項目；不以單一功能的驗收結果推定其他情境也已通過。
 
