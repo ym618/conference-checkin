@@ -25,6 +25,10 @@ const usingOfflineCache = ref(false);
 let requestId = 0;
 let eventSource = null;
 let highlightTimer = null;
+let offlineCacheRetryTimer = null;
+let offlineCacheRetryAttempt = 0;
+
+const offlineCacheRetryDelays = [3000, 5000, 10000, 20000, 30000];
 
 const snackbarSession = ref(null);
 const highlightedSessionId = ref(null);
@@ -166,12 +170,44 @@ function connectEventSource(cursor) {
     };
 }
 
+function clearOfflineCacheRetry() {
+    if (offlineCacheRetryTimer) {
+        window.clearTimeout(offlineCacheRetryTimer);
+        offlineCacheRetryTimer = null;
+    }
+}
+
+function scheduleOfflineCacheRetry() {
+    clearOfflineCacheRetry();
+
+    if (!usingOfflineCache.value || !navigator.onLine) {
+        return;
+    }
+
+    const delayIndex = Math.min(
+        offlineCacheRetryAttempt,
+        offlineCacheRetryDelays.length - 1
+    );
+    const delay = offlineCacheRetryDelays[delayIndex];
+    offlineCacheRetryAttempt += 1;
+
+    offlineCacheRetryTimer = window.setTimeout(() => {
+        offlineCacheRetryTimer = null;
+
+        if (usingOfflineCache.value && navigator.onLine) {
+            loadSessions();
+        }
+    }, delay);
+}
+
 async function loadSessions() {
+    clearOfflineCacheRetry();
+
     const currentRequestId = ++requestId;
 
     closeEventSource();
 
-    loading.value = true;
+    loading.value = sessions.value.length === 0 && !usingOfflineCache.value;
     errorMessage.value = '';
 
     try {
@@ -186,10 +222,12 @@ async function loadSessions() {
         usingOfflineCache.value = result.fromCache;
 
         if (result.fromCache) {
+            scheduleOfflineCacheRetry();
             if (result.cachedAt) {
                 lastUpdatedAt.value = result.cachedAt;
             }
         } else {
+            offlineCacheRetryAttempt = 0;
             lastUpdatedAt.value = new Date();
         }
 
@@ -432,6 +470,7 @@ function handleOnline() {
 
 function handleOffline() {
     isOnline.value = false;
+    clearOfflineCacheRetry();
 }
 
 onMounted(() => {
@@ -441,6 +480,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+    clearOfflineCacheRetry();
     window.removeEventListener('online', handleOnline);
     window.removeEventListener('offline', handleOffline);
     closeEventSource();
