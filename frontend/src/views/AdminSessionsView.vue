@@ -317,7 +317,7 @@ onMounted(initialize);
 </script>
 
 <template>
-    <v-container class="py-6 py-sm-8">
+    <v-container class="py-6 py-sm-8" max-width="1440">
         <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-6">
             <div>
                 <h1 class="text-h4 font-weight-bold">
@@ -390,6 +390,8 @@ onMounted(initialize);
                 v-for="session in sortedSessions"
                 :key="session.id"
                 cols="12"
+                sm="6"
+                xl="4"
             >
                 <v-card
                     variant="outlined"
