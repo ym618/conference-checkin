@@ -1,6 +1,6 @@
 # Conference Check-in & Live Agenda
 
-> 專案狀態：主要功能、後端整合測試及 CI 已完成；GitHub Actions CI #11 通過。系統已部署至 Render，並以既有 Neon PostgreSQL 作為資料庫；公開網站及 `/api/health` 已由使用者實際確認。Neon 中保留 40 場正式議程，另外 5 筆測試場次已清除。完整弱網路、負載及效能驗收仍待執行。
+> 專案狀態：主要功能、後端整合測試及 CI 已完成；GitHub Actions CI #11 通過。系統已部署至 Render，並以既有 Neon PostgreSQL 作為資料庫；公開網站及 `/api/health` 已由使用者實際確認。Neon 中保留 40 場正式議程，另外 5 筆測試場次已清除。現場臨時報名及公開議程離線快取已加入開發分支；QR Code 掃描、弱網路、負載及效能驗收仍待完成。
 > 專案目標：為兩天、約 2,000 人、4 個會議廳的研討會，提供參加者議程查詢、即時場次異動，以及工作人員報到管理功能。
 
 ## 1. 專案背景
@@ -288,7 +288,7 @@ conference-checkin/
 - 8 個櫃台同時作業及報到流程 3 秒目標，尚未完成負載與實測。
 - SSE 多 client、伺服器重啟後補送及長時間連線，仍需進一步驗證。
 - 議程 snapshot 與 SSE eventCursor 已透過共用 advisory lock 實作銜接；競爭條件測試仍待補。
-- Chrome DevTools Slow 4G、離線及恢復連線情境尚未完整驗收。議程頁已顯示最後一次成功取得快照或套用 SSE 事件的本機時間。
+- Chrome DevTools Slow 4G、離線及恢復連線情境尚未完整驗收。開發分支已加入 Service Worker，快取公開議程及應用程式必要資源；離線快取仍須以實際瀏覽器驗證。
 - 已新增 Node.js 內建測試框架的後端整合測試，涵蓋場次新增／修改事件持久化及同票券雙請求併發報到；GitHub Actions CI #11 已使用 PostgreSQL 16 執行並通過。
 - Render 同源前後端服務已部署並可公開操作：`https://conference-checkin-iyfg.onrender.com`。Render Web Service 的 `DATABASE_URL` 指向既有 Neon PostgreSQL；`/api/health` 已確認正常。
 
