@@ -514,7 +514,7 @@ onMounted(initialize);
             </v-col>
         </v-row>
 
-        <v-row v-else-if="!errorMessage && filteredSessions.length > 0">
+        <v-row v-if="!loading && !errorMessage && filteredSessions.length > 0">
             <v-col
                 v-for="session in filteredSessions"
                 :key="session.id"
