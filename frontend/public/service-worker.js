@@ -2,9 +2,31 @@ const STATIC_CACHE = 'conference-static-v1';
 const SCHEDULE_CACHE = 'conference-schedule-v1';
 
 self.addEventListener('install', (event) => {
-    event.waitUntil(
-        caches.open(STATIC_CACHE).then((cache) => cache.add('/'))
-    );
+    event.waitUntil((async () => {
+        const cache = await caches.open(STATIC_CACHE);
+        const response = await fetch('/');
+        const html = await response.text();
+
+        await cache.put('/', new Response(html, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+        }));
+
+        const assets = [
+            ...html.matchAll(/(?:src|href)="([^"]+\\.(?:js|css))"/g),
+        ].map((match) => match[1]);
+
+        await Promise.all(
+            assets.map(async (asset) => {
+                try {
+                    await cache.add(asset);
+                } catch (error) {
+                    // A failed optional asset cache must not block installation.
+                }
+            })
+        );
+    })());
 
     self.skipWaiting();
 });
