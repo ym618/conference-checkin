@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 
 import {
     createSessionEventSource,
@@ -21,6 +21,12 @@ const connectionStatus = ref('disconnected');
 
 let requestId = 0;
 let eventSource = null;
+let highlightTimer = null;
+let previewTimer = null;
+
+const snackbarSession = ref(null);
+const highlightedSessionId = ref(null);
+const previewSession = ref(null);
 
 function closeEventSource() {
     if (eventSource) {
@@ -93,7 +99,9 @@ function applySessionEvent(event) {
             const roomName = session.room?.name || '未指定會議室';
 
             showSnackbar(
-                `${eventMessage}：${session.title}｜${dateText} ${timeText}｜${roomName}`
+                `${eventMessage}：${session.title}｜${dateText} ${timeText}｜${roomName}`,
+                'success',
+                session
             );
         }
 
@@ -326,10 +334,77 @@ const snackbar = ref(false);
 const snackbarMessage = ref('');
 const snackbarColor = ref('success');
 
-function showSnackbar(message, color = 'success') {
+function showSnackbar(message, color = 'success', session = null) {
     snackbarMessage.value = message;
     snackbarColor.value = color;
+    snackbarSession.value = session;
     snackbar.value = true;
+}
+
+function clearHighlight() {
+    if (highlightTimer) {
+        window.clearTimeout(highlightTimer);
+        highlightTimer = null;
+    }
+
+    highlightedSessionId.value = null;
+}
+
+function highlightSession(sessionId) {
+    clearHighlight();
+    highlightedSessionId.value = String(sessionId);
+
+    highlightTimer = window.setTimeout(() => {
+        highlightedSessionId.value = null;
+        highlightTimer = null;
+    }, 5000);
+}
+
+function showPreviewSession(session) {
+    if (previewTimer) {
+        window.clearTimeout(previewTimer);
+    }
+
+    previewSession.value = session;
+    previewTimer = window.setTimeout(() => {
+        previewSession.value = null;
+        previewTimer = null;
+    }, 5000);
+}
+
+async function handleSnackbarClick() {
+    const session = snackbarSession.value;
+
+    if (!session) {
+        return;
+    }
+
+    snackbar.value = false;
+
+    const isVisibleInCurrentFilter = filteredSessions.value.some(
+        (item) => String(item.id) === String(session.id)
+    );
+
+    if (!isVisibleInCurrentFilter) {
+        showPreviewSession(session);
+        return;
+    }
+
+    await nextTick();
+
+    const card = document.getElementById(`session-card-${session.id}`);
+
+    if (!card) {
+        showPreviewSession(session);
+        return;
+    }
+
+    card.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+    });
+
+    highlightSession(session.id);
 }
 
 onMounted(() => {
@@ -338,6 +413,14 @@ onMounted(() => {
 
 onUnmounted(() => {
     closeEventSource();
+
+    if (highlightTimer) {
+        window.clearTimeout(highlightTimer);
+    }
+
+    if (previewTimer) {
+        window.clearTimeout(previewTimer);
+    }
 });
 </script>
 
@@ -466,10 +549,12 @@ onUnmounted(() => {
                 cols="12"
             >
                 <v-card
+                    :id="`session-card-${session.id}`"
                     variant="outlined"
                     rounded="lg"
                     :class="{
                         'session-cancelled': session.status === 'cancelled',
+                        'session-highlighted': highlightedSessionId === String(session.id),
                     }"
                 >
                     <v-card-text>
@@ -585,18 +670,58 @@ onUnmounted(() => {
             :color="snackbarColor"
             :timeout="10000"
             location="bottom end"
+            :class="{ 'snackbar-clickable': snackbarSession }"
+            @click="handleSnackbarClick"
         >
             {{ snackbarMessage }}
 
             <template #actions>
                 <v-btn
                     variant="text"
-                    @click="snackbar = false"
+                    @click.stop="snackbar = false"
                 >
                     關閉
                 </v-btn>
             </template>
         </v-snackbar>
+
+        <v-card
+            v-if="previewSession"
+            class="session-preview-card"
+            rounded="lg"
+            elevation="8"
+        >
+            <v-card-text class="py-3">
+                <div class="d-flex align-start justify-space-between ga-3">
+                    <div class="min-width-0">
+                        <div class="text-caption text-medium-emphasis mb-1">
+                            此場次目前不符合上方篩選條件
+                        </div>
+
+                        <div class="text-subtitle-1 font-weight-bold">
+                            {{ previewSession.title }}
+                        </div>
+
+                        <div class="text-body-2 mt-1">
+                            {{ formatSessionDate(previewSession.starts_at) }}
+                            · {{ formatTime(previewSession.starts_at) }}–{{ formatTime(previewSession.ends_at) }}
+                        </div>
+
+                        <div class="text-body-2 text-medium-emphasis mt-1">
+                            {{ previewSession.room?.name || '未指定會議室' }}
+                        </div>
+                    </div>
+
+                    <v-btn
+                        icon="mdi-close"
+                        variant="text"
+                        size="small"
+                        aria-label="關閉場次資訊"
+                        @click="previewSession = null"
+                    />
+                </div>
+            </v-card-text>
+        </v-card>
     </v-container>
 </template>
 
@@ -607,5 +732,29 @@ onUnmounted(() => {
 
 .session-speakers {
     min-width: 0;
+}
+
+.session-highlighted {
+    border-color: rgb(var(--v-theme-primary)) !important;
+    background-color: rgba(var(--v-theme-primary), 0.12) !important;
+    box-shadow: 0 0 0 3px rgba(var(--v-theme-primary), 0.24) !important;
+    transition:
+        background-color 0.25s ease,
+        box-shadow 0.25s ease,
+        border-color 0.25s ease;
+}
+
+.snackbar-clickable {
+    cursor: pointer;
+}
+
+.session-preview-card {
+    position: fixed;
+    z-index: 2000;
+    right: 16px;
+    bottom: 16px;
+    left: 16px;
+    max-width: 720px;
+    margin-inline: auto;
 }
 </style>
