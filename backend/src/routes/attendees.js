@@ -116,6 +116,124 @@ router.get('/', async (req, res) => {
     });
 });
 
+
+const { randomBytes } = require('node:crypto');
+
+// Create an on-site registration. Existing company names are reused
+// case-insensitively; a new company is created when no match exists.
+router.post('/on-site', async (req, res) => {
+    const companyName = typeof req.body.companyName === 'string'
+        ? req.body.companyName.trim()
+        : '';
+    const attendeeName = typeof req.body.name === 'string'
+        ? req.body.name.trim()
+        : '';
+    const phone = typeof req.body.phone === 'string'
+        ? req.body.phone.trim()
+        : '';
+
+    if (!companyName || companyName.length > 200) {
+        return res.status(400).json({
+            error: 'INVALID_COMPANY_NAME',
+            message: '請輸入公司名稱（最多 200 個字元）。',
+        });
+    }
+
+    if (!attendeeName || attendeeName.length > 200) {
+        return res.status(400).json({
+            error: 'INVALID_NAME',
+            message: '請輸入參加者姓名（最多 200 個字元）。',
+        });
+    }
+
+    if (phone.length > 30) {
+        return res.status(400).json({
+            error: 'INVALID_PHONE',
+            message: '手機號碼不可超過 30 個字元。',
+        });
+    }
+
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        // Serialize registrations for the same normalized company name.
+        await client.query(
+            'SELECT pg_advisory_xact_lock(hashtext($1))',
+            [companyName.toLocaleLowerCase('en')]
+        );
+
+        let companyResult = await client.query(
+            `
+            SELECT id, name
+            FROM companies
+            WHERE LOWER(name) = LOWER($1)
+            ORDER BY id
+            LIMIT 1
+            FOR UPDATE
+            `,
+            [companyName]
+        );
+
+        let company = companyResult.rows[0];
+
+        if (!company) {
+            companyResult = await client.query(
+                `
+                INSERT INTO companies (name)
+                VALUES ($1)
+                RETURNING id, name
+                `,
+                [companyName]
+            );
+
+            company = companyResult.rows[0];
+        }
+
+        const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const ticketCode = `ONSITE-${datePart}-${randomBytes(8).toString('hex').toUpperCase()}`;
+
+        const attendeeResult = await client.query(
+            `
+            INSERT INTO attendees (
+                company_id,
+                registered_name,
+                name,
+                phone,
+                ticket_code
+            )
+            VALUES ($1, $2, $2, $3, $4)
+            RETURNING
+                id,
+                ticket_code,
+                registered_name,
+                name,
+                phone,
+                created_at
+            `,
+            [company.id, attendeeName, phone || null, ticketCode]
+        );
+
+        await client.query('COMMIT');
+
+        res.status(201).json({
+            message: '現場報名建立成功',
+            data: {
+                ...attendeeResult.rows[0],
+                company_name: company.name,
+                checked_in_at: null,
+                checked_in_by: null,
+            },
+        });
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
+});
+
 // Get attendee details by ticket code.
 router.get('/:ticketCode', async (req, res) => {
     const ticketCode = req.params.ticketCode.trim();
