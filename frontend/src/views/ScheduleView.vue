@@ -18,6 +18,7 @@ const eventCursor = ref('0');
 const loading = ref(false);
 const errorMessage = ref('');
 const connectionStatus = ref('disconnected');
+const lastUpdatedAt = ref(null);
 
 let requestId = 0;
 let eventSource = null;
@@ -119,6 +120,7 @@ function applySessionEvent(event) {
         }
 
         sessions.value = sortSessions(updatedSessions);
+        lastUpdatedAt.value = new Date();
     } catch (error) {
         console.error('Failed to process session event:', error);
     }
@@ -179,6 +181,7 @@ async function loadSessions() {
 
         sessions.value = sortSessions(result.data);
         eventCursor.value = result.eventCursor;
+        lastUpdatedAt.value = new Date();
 
         connectEventSource(result.eventCursor);
     } catch (error) {
@@ -290,6 +293,19 @@ function formatTime(value) {
         minute: '2-digit',
         hourCycle: 'h23',
     }).format(new Date(value));
+}
+
+function formatLastUpdated(value) {
+    return new Intl.DateTimeFormat('zh-TW', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23',
+    }).format(value);
 }
 
 function formatShortDate(value) {
@@ -423,7 +439,14 @@ onUnmounted(() => {
             </p>
         </div>
 
-        <div class="d-flex align-center justify-end mb-3">
+        <div class="d-flex flex-wrap align-center justify-end ga-2 mb-3">
+            <span
+                v-if="lastUpdatedAt"
+                class="text-caption text-medium-emphasis"
+                aria-live="polite"
+            >
+                最後更新：{{ formatLastUpdated(lastUpdatedAt) }}
+            </span>
             <v-chip
                 v-if="connectionStatus === 'connected'"
                 color="success"
