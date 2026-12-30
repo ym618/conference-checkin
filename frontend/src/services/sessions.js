@@ -12,6 +12,7 @@ export async function getSessions(date) {
     }
 
     const result = await response.json();
+    const cachedAt = response.headers.get('X-Cached-At');
 
     if (
         !Array.isArray(result.data)
@@ -23,6 +24,8 @@ export async function getSessions(date) {
     return {
         data: result.data,
         eventCursor: result.eventCursor,
+        fromCache: response.headers.get('X-Offline-Cache') === 'true',
+        cachedAt: cachedAt ? new Date(cachedAt) : null,
     };
 }
 
