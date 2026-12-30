@@ -1,5 +1,6 @@
 <script setup>
-import { ref } from 'vue';
+import { nextTick, ref } from 'vue';
+import QrScanner from 'qr-scanner';
 import { useDisplay } from 'vuetify';
 
 import {
@@ -53,6 +54,12 @@ const onSiteSaving = ref(false);
 const onSiteCompanyName = ref('');
 const onSiteName = ref('');
 const onSitePhone = ref('');
+
+// QR code scanning
+const qrDialog = ref(false);
+const qrVideo = ref(null);
+const qrLoading = ref(false);
+let qrScanner = null;
 
 // Snackbar
 const snackbar = ref(false);
@@ -256,6 +263,62 @@ async function openHistory() {
     }
 }
 
+// Stop and release the camera when the scanner is closed.
+function stopQrScanner() {
+    if (qrScanner) {
+        qrScanner.destroy();
+        qrScanner = null;
+    }
+
+    qrLoading.value = false;
+}
+
+// Open the camera scanner. A decoded ticket code opens its attendee details;
+// staff must still review the record and explicitly perform check-in.
+async function openQrScanner() {
+    qrDialog.value = true;
+    qrLoading.value = true;
+
+    await nextTick();
+
+    try {
+        if (!qrVideo.value) {
+            throw new Error('無法啟動相機畫面，請重新開啟掃描功能。');
+        }
+
+        qrScanner = new QrScanner(
+            qrVideo.value,
+            async (result) => {
+                const ticketCode = String(result.data || '').trim();
+
+                if (!ticketCode) {
+                    return;
+                }
+
+                stopQrScanner();
+                qrDialog.value = false;
+                await openAttendee(ticketCode);
+            },
+            {
+                preferredCamera: 'environment',
+                highlightScanRegion: true,
+                highlightCodeOutline: true,
+                returnDetailedScanResult: true,
+            }
+        );
+
+        await qrScanner.start();
+    } catch (error) {
+        stopQrScanner();
+        showMessage(
+            error.message || '無法啟動相機，請確認瀏覽器相機權限。',
+            'error'
+        );
+    } finally {
+        qrLoading.value = false;
+    }
+}
+
 // Create an attendee who registers at the venue.
 async function saveOnSiteRegistration() {
     const companyName = onSiteCompanyName.value.trim();
@@ -340,13 +403,24 @@ async function performCheckIn() {
                 </div>
             </div>
 
-            <v-btn
-                color="primary"
-                prepend-icon="mdi-account-plus"
-                @click="onSiteDialog = true"
-            >
-                現場報名
-            </v-btn>
+            <div class="d-flex flex-wrap ga-2">
+                <v-btn
+                    color="secondary"
+                    variant="outlined"
+                    prepend-icon="mdi-qrcode-scan"
+                    @click="openQrScanner"
+                >
+                    掃描 QR Code
+                </v-btn>
+
+                <v-btn
+                    color="primary"
+                    prepend-icon="mdi-account-plus"
+                    @click="onSiteDialog = true"
+                >
+                    現場報名
+                </v-btn>
+            </div>
         </div>
 
         <!-- Search and filters -->
@@ -517,6 +591,57 @@ async function performCheckIn() {
             />
         </div>
     </v-container>
+
+    <!-- QR code scanner dialog -->
+    <v-dialog
+        v-model="qrDialog"
+        max-width="520"
+        @after-leave="stopQrScanner"
+    >
+        <v-card rounded="lg">
+            <v-card-title class="py-4">
+                掃描參加者 QR Code
+            </v-card-title>
+
+            <v-card-text>
+                <div class="text-body-2 text-medium-emphasis mb-3">
+                    將參加者 QR Code 對準相機。辨識成功後會開啟票券明細，請確認資料再執行報到。
+                </div>
+
+                <div class="qr-scanner-frame">
+                    <video
+                        ref="qrVideo"
+                        class="qr-scanner-video"
+                        muted
+                        playsinline
+                    />
+                </div>
+
+                <div
+                    v-if="qrLoading"
+                    class="d-flex align-center justify-center ga-2 mt-3"
+                >
+                    <v-progress-circular
+                        indeterminate
+                        size="18"
+                        width="2"
+                    />
+                    <span class="text-body-2">正在啟動相機…</span>
+                </div>
+            </v-card-text>
+
+            <v-card-actions class="pa-4 pt-0">
+                <v-spacer />
+
+                <v-btn
+                    variant="text"
+                    @click="qrDialog = false"
+                >
+                    關閉
+                </v-btn>
+            </v-card-actions>
+        </v-card>
+    </v-dialog>
 
     <!-- On-site registration dialog -->
     <v-dialog
@@ -721,6 +846,21 @@ async function performCheckIn() {
 .pagination-container :deep(.v-pagination) {
     min-width: 0;
     max-width: 100%;
+}
+
+.qr-scanner-frame {
+    width: 100%;
+    overflow: hidden;
+    border-radius: 12px;
+    background: #111;
+    aspect-ratio: 4 / 3;
+}
+
+.qr-scanner-video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
 }
 </style>
 
