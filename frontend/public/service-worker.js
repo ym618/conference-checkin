@@ -14,7 +14,7 @@ self.addEventListener('install', (event) => {
         }));
 
         const assets = [
-            ...html.matchAll(/(?:src|href)="([^"]+\\.(?:js|css))"/g),
+            ...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g),
         ].map((match) => match[1]);
 
         await Promise.all(
