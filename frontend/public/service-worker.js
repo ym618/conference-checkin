@@ -1,8 +1,9 @@
-const STATIC_CACHE = 'conference-static-v1';
-const SCHEDULE_CACHE = 'conference-schedule-v1';
+const STATIC_CACHE = 'conference-static-v2';
+const SCHEDULE_CACHE = 'conference-schedule-v2';
 
 self.addEventListener('install', (event) => {
     event.waitUntil((async () => {
+        await caches.delete(STATIC_CACHE);
         const cache = await caches.open(STATIC_CACHE);
         const response = await fetch('/');
         const html = await response.text();
