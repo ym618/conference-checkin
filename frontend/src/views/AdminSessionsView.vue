@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 
 import { getSessions } from '../services/sessions';
 
@@ -15,6 +15,9 @@ import {
 const timeZone = 'Asia/Taipei';
 
 const sessions = ref([]);
+const selectedDate = ref(null);
+const selectedTimeSlot = ref('all');
+const selectedRoomId = ref(null);
 const rooms = ref([]);
 const speakers = ref([]);
 
@@ -59,6 +62,92 @@ const isEditing = computed(() => editingSessionId.value !== null);
 const sortedSessions = computed(() => {
     return [...sessions.value].sort((a, b) => {
         return new Date(a.starts_at) - new Date(b.starts_at);
+    });
+});
+
+const activityDates = computed(() => {
+    return [...new Set(
+        sessions.value.map((session) => getSessionDate(session.starts_at))
+    )].sort();
+});
+
+function formatShortDate(value) {
+    return new Intl.DateTimeFormat('zh-TW', {
+        timeZone,
+        month: '2-digit',
+        day: '2-digit',
+    }).format(new Date(value + 'T00:00:00+08:00'));
+}
+
+const scheduleDateOptions = computed(() => {
+    const labels = ['活動第一天', '活動第二天'];
+
+    return activityDates.value.slice(0, 2).map((date, index) => ({
+        title: labels[index] + '（' + formatShortDate(date) + '）',
+        value: date,
+    }));
+});
+
+const scheduleTimeSlotOptions = [
+    { title: '全部時段', value: 'all' },
+    ...timeSlotOptions.map((slot) => ({
+        title: slot.title,
+        value: slot.startsAt,
+    })),
+];
+
+watch(selectedDate, () => {
+    selectedTimeSlot.value = 'all';
+    selectedRoomId.value = null;
+});
+
+const dateFilteredSessions = computed(() => {
+    if (!selectedDate.value) {
+        return sessions.value;
+    }
+
+    const dayStart = new Date(selectedDate.value + 'T00:00:00+08:00').getTime();
+    const dayEnd = dayStart + 24 * 60 * 60 * 1000;
+
+    return sessions.value.filter((session) => {
+        const startsAt = new Date(session.starts_at).getTime();
+        const endsAt = new Date(session.ends_at).getTime();
+
+        return startsAt < dayEnd && endsAt > dayStart;
+    });
+});
+
+const filterRoomOptions = computed(() => {
+    const availableRooms = new Map();
+
+    for (const session of dateFilteredSessions.value) {
+        if (session.room) {
+            availableRooms.set(session.room.id, {
+                title: session.room.name,
+                value: session.room.id,
+            });
+        }
+    }
+
+    return [
+        { title: '全部會議室', value: null },
+        ...Array.from(availableRooms.values()),
+    ];
+});
+
+const filteredSessions = computed(() => {
+    return dateFilteredSessions.value.filter((session) => {
+        const start = getTaipeiParts(session.starts_at);
+        const matchesTimeSlot = (
+            selectedTimeSlot.value === 'all'
+            || start.hour + ':' + start.minute === selectedTimeSlot.value
+        );
+        const matchesRoom = (
+            selectedRoomId.value === null
+            || String(session.room?.id) === String(selectedRoomId.value)
+        );
+
+        return matchesTimeSlot && matchesRoom;
     });
 });
 
@@ -378,16 +467,56 @@ onMounted(initialize);
         </div>
 
         <v-alert
-            v-else-if="!errorMessage && sessions.length === 0"
+            v-else-if="!errorMessage && filteredSessions.length === 0"
             type="info"
             variant="tonal"
         >
-            目前沒有任何場次。
+            目前沒有符合條件的議程。
         </v-alert>
 
-        <v-row v-else-if="!errorMessage">
+        <v-row v-if="!loading && !errorMessage && sessions.length > 0" class="mb-4" align="center">
+            <v-col cols="12" sm="6" md="4">
+                <v-select
+                    v-model="selectedDate"
+                    :items="scheduleDateOptions"
+                    label="選擇日期"
+                    placeholder="請先選擇日期"
+                    prepend-inner-icon="mdi-calendar"
+                    variant="outlined"
+                    density="comfortable"
+                    hide-details
+                />
+            </v-col>
+
+            <v-col cols="12" sm="6" md="4">
+                <v-select
+                    v-model="selectedTimeSlot"
+                    :items="scheduleTimeSlotOptions"
+                    :disabled="!selectedDate"
+                    label="選擇時段"
+                    prepend-inner-icon="mdi-clock-outline"
+                    variant="outlined"
+                    density="comfortable"
+                    hide-details
+                />
+            </v-col>
+
+            <v-col cols="12" sm="6" md="4">
+                <v-select
+                    v-model="selectedRoomId"
+                    :items="filterRoomOptions"
+                    label="會議室"
+                    prepend-inner-icon="mdi-door"
+                    variant="outlined"
+                    density="comfortable"
+                    hide-details
+                />
+            </v-col>
+        </v-row>
+
+        <v-row v-else-if="!errorMessage && filteredSessions.length > 0">
             <v-col
-                v-for="session in sortedSessions"
+                v-for="session in filteredSessions"
                 :key="session.id"
                 cols="12"
                 sm="6"
