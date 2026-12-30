@@ -284,7 +284,7 @@ RETURNING id, attendee_id, checked_in_at, checked_in_by;
 - 不同票券可以同時報到，不應使用會造成不必要全表阻塞的鎖定方式。
 - 若報到流程需寫入其他稽核資料，應在同一 transaction 完成。
 
-目前已實作 transaction、工作人員存在性檢查、票券存在性檢查及重複報到處理。首次報到與重複報到已手動驗證；真正的併發請求測試尚未完成。
+目前已實作 transaction、工作人員存在性檢查、票券存在性檢查及重複報到處理。首次報到與重複報到已手動驗證；同一票券真正併發 API 測試已由 CI #11 通過，8 個櫃台同時作業的負載測試仍待完成。
 
 ## 9. 環境變數與機密
 
@@ -306,7 +306,7 @@ Session-based authentication 使用 `SESSION_SECRET`；Render 部署透過環境
 
 | 項目 | 驗證方式 | 目前狀態 |
 |---|---|---|
-| Windows 環境可建置 | 安裝依賴、啟動前後端及 production build | 前後端已初始化；完整 production build 驗證待補 |
+| Windows 環境可建置 | 安裝依賴、啟動前後端及 production build | 前後端已初始化；GitHub Actions CI #11 的前端 production build 已通過 |
 | Express API | 呼叫 `/api/health` | 已驗證 |
 | PostgreSQL 連線 | `npm run db:test` | 已驗證成功 |
 | Migration | `npm run db:migrate` 執行兩次 | 已驗證 001–006 已套用；重複執行會略過已套用版本 |
