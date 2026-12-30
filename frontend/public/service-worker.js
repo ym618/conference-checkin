@@ -27,6 +27,31 @@ self.addEventListener('install', (event) => {
                 }
             })
         );
+
+        // Warm the public agenda cache during installation. The first page load
+        // may have requested the agenda before this worker took control.
+        try {
+            const scheduleRequest = new Request('/api/sessions?');
+            const scheduleResponse = await fetch(scheduleRequest);
+
+            if (scheduleResponse.ok) {
+                const scheduleHeaders = new Headers(scheduleResponse.headers);
+                scheduleHeaders.set('X-Cached-At', new Date().toISOString());
+
+                await caches.open(SCHEDULE_CACHE).then((scheduleCache) => {
+                    return scheduleCache.put(
+                        scheduleRequest,
+                        new Response(scheduleResponse.body, {
+                            status: scheduleResponse.status,
+                            statusText: scheduleResponse.statusText,
+                            headers: scheduleHeaders,
+                        })
+                    );
+                });
+            }
+        } catch (error) {
+            // The app can still install; a later online request can warm the cache.
+        }
     })());
 
     self.skipWaiting();
