@@ -42,8 +42,8 @@ CI 同時執行前端 production build。測試資料使用隨機識別碼，結
 - [ ] 議程快照與 SSE eventCursor 競爭條件測試。
 
 ### 離線及弱網路
-- [ ] 首次正常連線載入議程後，斷網並重新整理，確認仍顯示快取議程。
-- [ ] 離線時確認畫面顯示快取／非最新提示。
+- [x] 首次正常連線載入議程後，完全斷網並重新整理，仍可顯示快取議程。
+- [x] 離線時確認畫面顯示快取／非最新提示。
 - [ ] 離線時確認登入、報到及管理 API 不會被誤認為成功。
 - [ ] 恢復網路後確認議程重新取得最新資料，SSE 重新連線。
 - [x] Chrome DevTools Slow 4G 下公開議程可正常載入（基本驗收）；尚未量測載入時間或完整測試篩選與場次異動。
@@ -51,7 +51,7 @@ CI 同時執行前端 production build。測試資料使用隨機識別碼，結
 ## 3. 測試操作方式
 
 ### 離線快取
-1. 使用 Chrome 開啟公開議程，等待 Service Worker 安裝完成（DevTools → Application → Service Workers 可確認）。安裝時會預先快取公開議程。
+1. 使用 Chrome 開啟公開議程，等待 Service Worker 安裝完成（DevTools → Application → Service Workers 可確認）。安裝時會預先快取公開議程。使用者已實際驗證完全離線重新整理後仍可顯示議程。
 2. 開啟 DevTools → Network，勾選 Offline；不要勾選 Disable cache。
 3. 重新整理頁面。
 4. 確認仍可看到先前載入的議程，並出現離線／快取提示。
