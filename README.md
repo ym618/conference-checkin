@@ -1,6 +1,6 @@
 # Conference Check-in & Live Agenda
 
-> 專案狀態：已完成參加者議程查詢與即時更新、工作人員登入及角色權限、參加者管理與報到、Admin 議程管理等主要功能。場次固定日期／時段驗證及取消場次恢復功能已實作並完成手動驗證；Frontend Production Build 已通過。自動化測試、完整併發／弱網路驗收及正式部署仍待完成。
+> 專案狀態：已完成參加者議程查詢與即時更新、工作人員登入及角色權限、參加者管理與報到、Admin 議程管理等主要功能。已新增後端整合測試及 CI、議程最後成功同步時間、Render 部署設定與需求探索紀錄；CI 實際結果及正式部署仍待驗證。
 > 專案目標：為兩天、約 2,000 人、4 個會議廳的研討會，提供參加者議程查詢、即時場次異動，以及工作人員報到管理功能。
 
 ## 1. 專案背景
@@ -87,7 +87,7 @@
 | Migration | 原生 SQL + Node.js migration runner | Migration 001–006 已建立；已執行的版本由資料庫紀錄 |
 | API | REST | 參加者、報到、登入、議程及管理 API 已實作 |
 | Realtime | Server-Sent Events（SSE） | 事件持久化、即時推送及斷線補送已實作並手動驗證 |
-| Deployment | 尚未定案 | 尚未部署及驗證 |
+| Deployment | Render Blueprint | 已新增同源部署設定；尚未實際部署 |
 
 ### 5.1 主要技術決策
 
@@ -141,6 +141,7 @@ Migration runner 透過 `schema_migrations` 記錄已套用版本；執行時會
 - 客戶確認、工程假設與待釐清事項：[`assumptions.md`](assumptions.md)
 - 自動化測試與驗收：[`docs/test-plan.md`](docs/test-plan.md)
 - AI 協作紀錄：[`docs/ai-collaboration.md`](docs/ai-collaboration.md)
+- 需求探索與客戶確認：[`docs/requirements-discovery.md`](docs/requirements-discovery.md)
 
 ## 8. 刻意不納入第一版的範圍
 
@@ -224,8 +225,9 @@ Vite 開發伺服器會將 `/api` 請求 proxy 至 `http://localhost:3000`。
 - 議程日期／會議室篩選、SSE 即時更新及事件提示。
 - Backend 中斷時顯示連線狀態，恢復後自動重新連線。
 - Frontend production build 已成功。
+- 公開議程顯示最後成功取得議程快照或套用 SSE 事件的時間；尚待部署後實際瀏覽器驗收。
 
-以上是已執行的手動驗證與建置檢查，不代表已具備自動化測試或完整併發、壓力及弱網路測試。
+以上是已執行的手動驗證與建置檢查。自動化測試已新增，執行結果以 GitHub Actions 為準；目前仍未完成完整併發負載、壓力及弱網路測試。
 
 ## 10. 專案目錄
 
@@ -240,6 +242,8 @@ conference-checkin/
 │   │       ├── 004_create_session_events.sql
 │   │       ├── 005_create_sessions.sql
 │   │       └── 006_allow_session_restored_event.sql
+│   ├── test/
+│   │   └── api.integration.test.js
 │   └── src/
 │       ├── routes/
 │       │   ├── attendees.js
@@ -263,8 +267,12 @@ conference-checkin/
 │       │   └── ScheduleView.vue
 │       ├── App.vue
 │       └── main.js
+├── .github/
+│   └── workflows/
+│       └── ci.yml
 ├── docs/
 │   ├── ai-collaboration.md
+│   ├── requirements-discovery.md
 │   ├── architecture-api-data.md
 │   ├── database-design.md
 │   ├── flow-page-plan.md
@@ -277,18 +285,18 @@ conference-checkin/
 
 ## 11. 尚待驗收的項目
 
-- 已新增真正同時送出兩個報到 API 請求的整合測試，並檢查資料庫最後只有一筆報到紀錄；需以 GitHub Actions 實際執行結果確認通過。
 - 8 個櫃台同時作業及報到流程 3 秒目標，尚未完成負載與實測。
 - SSE 多 client、伺服器重啟後補送及長時間連線，仍需進一步驗證。
 - 議程 snapshot 與 SSE eventCursor 已透過共用 advisory lock 實作銜接；競爭條件測試仍待補。
 - Chrome DevTools Slow 4G、離線及恢復連線情境尚未完整驗收。議程頁已顯示最後一次成功取得快照或套用 SSE 事件的本機時間。
-- 已新增 Node.js 內建測試框架的後端整合測試，涵蓋場次新增／修改事件持久化及同票券雙請求併發報到；GitHub Actions 會在 PostgreSQL 16 測試資料庫執行。
+- 已新增 Node.js 內建測試框架的後端整合測試，涵蓋場次新增／修改事件持久化及同票券雙請求併發報到；GitHub Actions 會在 PostgreSQL 16 測試資料庫執行，實際通過狀態以 workflow 為準。
 - 已新增 Render Blueprint 與同源前後端部署設定；實際部署及可操作網址仍待連接部署平台與 PostgreSQL 資料庫後填入。
 
 ## 12. 作業資訊（完成後補齊）
 
 - 實際投入時間：`[完成後填寫]`
 - 可操作網址：`[部署後填寫]`
+- 部署平台：Render（Blueprint 已準備，尚未實際部署）
 - GitHub Repository：`https://github.com/ym618/conference-checkin`
 - 部署平台：`[確認後填寫]`
 
