@@ -27,8 +27,8 @@ async function handleLogout() {
             color="surface"
             elevation="1"
         >
-            <v-container class="d-flex align-center py-0">
-                <v-app-bar-title class="font-weight-bold">
+            <v-container class="d-flex align-center py-0 app-bar-content">
+                <v-app-bar-title class="font-weight-bold app-bar-title">
                     大橡研討會
                 </v-app-bar-title>
 
@@ -36,6 +36,7 @@ async function handleLogout() {
                     <v-btn
                         to="/"
                         variant="text"
+                        class="app-nav-button"
                     >
                         議程
                     </v-btn>
@@ -47,6 +48,7 @@ async function handleLogout() {
                         "
                         to="/staff/attendees"
                         variant="text"
+                        class="app-nav-button"
                     >
                         參加者管理
                     </v-btn>
@@ -55,13 +57,14 @@ async function handleLogout() {
                         v-if="authState.user.role === 'admin'"
                         to="/admin/sessions"
                         variant="text"
+                        class="app-nav-button"
                     >
                         議程管理
                     </v-btn>
 
                     <v-spacer />
 
-                    <div class="text-body-2 text-medium-emphasis mr-3 d-none d-sm-block">
+                    <div class="app-username text-body-2 text-medium-emphasis mr-3">
                         {{ authState.user.username }}
                     </div>
 
@@ -69,7 +72,7 @@ async function handleLogout() {
                         size="small"
                         color="primary"
                         variant="tonal"
-                        class="mr-2"
+                        class="app-role-chip mr-2"
                     >
                         {{ authState.user.role === 'admin' ? 'Admin' : 'Staff' }}
                     </v-chip>
@@ -81,6 +84,7 @@ async function handleLogout() {
                         @click="handleLogout"
                     />
                 </template>
+
 
                 <template v-else>
                     <v-spacer />
@@ -101,3 +105,32 @@ async function handleLogout() {
         </v-main>
     </v-app>
 </template>
+
+<style scoped>
+.app-bar-content {
+    min-width: 0;
+}
+
+@media (max-width: 599px) {
+    .app-bar-title {
+        display: none;
+    }
+
+    .app-nav-button {
+        min-width: 0;
+        padding-inline: 6px;
+        font-size: 0.8125rem;
+        letter-spacing: 0;
+    }
+
+    .app-username {
+        margin-right: 6px !important;
+        font-size: 0.75rem !important;
+    }
+
+    .app-role-chip {
+        margin-right: 0 !important;
+        padding-inline: 6px;
+    }
+}
+</style>
