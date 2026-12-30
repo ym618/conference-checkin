@@ -8,6 +8,7 @@ import {
     updateAttendeeName,
     getAttendeeChanges,
     checkInAttendee,
+    createOnSiteAttendee,
 } from '../services/attendees';
 
 // Search and pagination
@@ -45,6 +46,13 @@ const historyRecords = ref([]);
 
 // Check-in
 const checkInLoading = ref(false);
+
+// On-site registration
+const onSiteDialog = ref(false);
+const onSiteSaving = ref(false);
+const onSiteCompanyName = ref('');
+const onSiteName = ref('');
+const onSitePhone = ref('');
 
 // Snackbar
 const snackbar = ref(false);
@@ -248,6 +256,43 @@ async function openHistory() {
     }
 }
 
+// Create an attendee who registers at the venue.
+async function saveOnSiteRegistration() {
+    const companyName = onSiteCompanyName.value.trim();
+    const name = onSiteName.value.trim();
+    const phone = onSitePhone.value.trim();
+
+    if (!companyName || !name) {
+        showMessage('請填寫公司名稱及參加者姓名。', 'warning');
+        return;
+    }
+
+    onSiteSaving.value = true;
+
+    try {
+        const result = await createOnSiteAttendee({
+            companyName,
+            name,
+            phone,
+        });
+
+        onSiteDialog.value = false;
+        onSiteCompanyName.value = '';
+        onSiteName.value = '';
+        onSitePhone.value = '';
+
+        showMessage('現場報名建立成功，請確認資料並執行報到。');
+        await Promise.all([
+            refreshSearchResults(),
+            openAttendee(result.data.ticket_code),
+        ]);
+    } catch (error) {
+        showMessage(getErrorMessage(error), 'error');
+    } finally {
+        onSiteSaving.value = false;
+    }
+}
+
 // Check in attendee.
 async function performCheckIn() {
     if (!selectedAttendee.value) {
@@ -284,14 +329,24 @@ async function performCheckIn() {
 
 <template>
     <v-container class="py-6" max-width="960">
-        <div class="mb-6">
-            <div class="text-h5 font-weight-bold mb-2">
-                參加者管理
+        <div class="d-flex align-center justify-space-between flex-wrap ga-3 mb-6">
+            <div>
+                <div class="text-h5 font-weight-bold mb-2">
+                    參加者管理
+                </div>
+
+                <div class="text-body-2 text-medium-emphasis">
+                    搜尋參加者、管理票券資料及執行報到。
+                </div>
             </div>
 
-            <div class="text-body-2 text-medium-emphasis">
-                搜尋參加者、管理票券資料及執行報到。
-            </div>
+            <v-btn
+                color="primary"
+                prepend-icon="mdi-account-plus"
+                @click="onSiteDialog = true"
+            >
+                現場報名
+            </v-btn>
         </div>
 
         <!-- Search and filters -->
@@ -463,6 +518,69 @@ async function performCheckIn() {
         </div>
     </v-container>
 
+    <!-- On-site registration dialog -->
+    <v-dialog
+        v-model="onSiteDialog"
+        max-width="480"
+    >
+        <v-card rounded="lg">
+            <v-card-title class="py-4">
+                現場臨時報名
+            </v-card-title>
+
+            <v-card-text>
+                <div class="text-body-2 text-medium-emphasis mb-4">
+                    請填寫公司及實際出席者資料。若公司已存在，系統會沿用既有公司資料。
+                </div>
+
+                <v-text-field
+                    v-model="onSiteCompanyName"
+                    label="公司名稱"
+                    variant="outlined"
+                    maxlength="200"
+                    required
+                    autofocus
+                />
+
+                <v-text-field
+                    v-model="onSiteName"
+                    label="參加者姓名"
+                    variant="outlined"
+                    maxlength="200"
+                    required
+                />
+
+                <v-text-field
+                    v-model="onSitePhone"
+                    label="手機（選填）"
+                    variant="outlined"
+                    maxlength="30"
+                    inputmode="tel"
+                />
+            </v-card-text>
+
+            <v-card-actions class="pa-4 pt-0">
+                <v-spacer />
+
+                <v-btn
+                    variant="text"
+                    :disabled="onSiteSaving"
+                    @click="onSiteDialog = false"
+                >
+                    取消
+                </v-btn>
+
+                <v-btn
+                    color="primary"
+                    :loading="onSiteSaving"
+                    @click="saveOnSiteRegistration"
+                >
+                    建立報名
+                </v-btn>
+            </v-card-actions>
+        </v-card>
+    </v-dialog>
+
     <!-- Attendee details dialog -->
     <v-dialog
         v-model="detailDialog"
@@ -605,6 +723,7 @@ async function performCheckIn() {
     max-width: 100%;
 }
 </style>
+
             </v-card-actions>
         </v-card>
     </v-dialog>
