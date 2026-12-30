@@ -457,7 +457,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <v-container class="py-6" max-width="960">
+    <v-container class="py-6 py-sm-8" max-width="1440">
         <div class="d-flex align-center justify-space-between flex-wrap ga-3 mb-6">
             <div>
                 <div class="text-h5 font-weight-bold mb-2">
@@ -581,6 +581,7 @@ onUnmounted(() => {
                 :key="attendee.id"
                 cols="12"
                 sm="6"
+                xl="4"
             >
                 <v-card
                     rounded="lg"
