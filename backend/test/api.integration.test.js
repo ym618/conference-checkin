@@ -434,7 +434,6 @@ test('API integration: session publishing and concurrent check-in', {
             }
         } finally {
             clearTimeout(timeout);
-            await reader.cancel().catch(() => {});
             controller.abort();
         }
 
