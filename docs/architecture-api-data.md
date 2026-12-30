@@ -22,7 +22,7 @@ flowchart LR
 - **SSE**：由 Backend 讀取 PostgreSQL 中已持久化的場次異動事件，提供即時更新及斷線補送。
 - **Excel 匯入**：預計提供報名資料匯入流程，目前尚未實作。
 
-目前已完成 Session-based 工作人員登入、角色權限、參加者查詢／姓名更換／報到、議程查詢、Admin 場次管理及 SSE 即時更新等主要功能。自動化測試、併發及弱網路驗收、正式部署仍待完成。
+目前已完成 Session-based 工作人員登入、角色權限、參加者查詢／姓名更換／報到、議程查詢、Admin 場次管理及 SSE 即時更新等主要功能。GitHub Actions CI #11 已通過後端整合測試與前端 production build；系統已部署至 Render，並連接既有 Neon PostgreSQL。8 個櫃台負載、弱網路、多 client 及正式環境 SSE 長連線驗收仍待完成。
 
 ## 2. 即時機制：SSE
 
@@ -149,7 +149,7 @@ Migration 001～006 已完成，主要資料表、索引、約束及 `session.re
 - 第二次及併發報到不得建立第二筆紀錄。
 - 活動兩天共用同一筆報到紀錄，不按日重置。
 
-目前已實作報到 API，使用 `INSERT ... ON CONFLICT DO NOTHING` 處理重複報到，並已手動驗證首次報到成功及重複報到回應。真正的併發請求測試尚未完成。
+目前已實作報到 API，使用 `INSERT ... ON CONFLICT DO NOTHING` 處理重複報到。GitHub Actions CI #11 已執行同一票券的真正併發 API 測試，驗證一個請求回傳 HTTP 201、另一個回傳 HTTP 409，且資料庫最終只有一筆 `check_ins`；8 個櫃台同時作業的負載測試仍待完成。
 
 ### 3.3 工作人員角色
 
@@ -268,7 +268,7 @@ RETURNING id, attendee_id, checked_in_at, checked_in_by;
 - 不同票券可同時報到。
 - 若還需寫入其他稽核資料，應在同一 transaction 完成。
 
-目前已完成首次報到及重複報到的手動測試；併發請求測試尚未完成。
+首次報到及重複報到已手動驗證；同票券真正併發 API 測試已由 GitHub Actions CI #11 通過。8 個櫃台同時作業的負載測試仍待完成。
 
 ## 6. 安全與資料處理
 
