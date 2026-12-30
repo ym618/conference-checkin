@@ -47,6 +47,7 @@ test('API integration: session publishing and concurrent check-in', {
     let companyId;
     let attendeeId;
     let onSiteAttendeeId;
+    const additionalAttendeeIds = [];
     let roomId;
     let createdSessionId;
     let server;
@@ -95,6 +96,17 @@ test('API integration: session publishing and concurrent check-in', {
             await pool.query(
                 'DELETE FROM attendees WHERE id = $1',
                 [onSiteAttendeeId]
+            );
+        }
+
+        for (const additionalAttendeeId of additionalAttendeeIds) {
+            await pool.query(
+                'DELETE FROM check_ins WHERE attendee_id = $1',
+                [additionalAttendeeId]
+            );
+            await pool.query(
+                'DELETE FROM attendees WHERE id = $1',
+                [additionalAttendeeId]
             );
         }
 
@@ -327,5 +339,108 @@ test('API integration: session publishing and concurrent check-in', {
             1,
             'Concurrent requests must leave exactly one check-in record'
         );
+
+    await t.test('eight simultaneous check-ins for different tickets all succeed', async () => {
+        const attendees = [];
+
+        for (let index = 0; index < 8; index += 1) {
+            const result = await pool.query(
+                `
+                INSERT INTO attendees (
+                    company_id,
+                    registered_name,
+                    name,
+                    ticket_code
+                )
+                VALUES ($1, $2, $2, $3)
+                RETURNING id
+                `,
+                [
+                    companyId,
+                    `Concurrent Attendee ${index + 1}`,
+                    `CONCURRENT-${suffix}-${index + 1}`,
+                ]
+            );
+
+            attendees.push({
+                id: result.rows[0].id,
+                ticketCode: `CONCURRENT-${suffix}-${index + 1}`,
+            });
+            additionalAttendeeIds.push(result.rows[0].id);
+        }
+
+        const responses = await Promise.all(
+            attendees.map(({ ticketCode: concurrentTicketCode }) => {
+                return fetch(`${baseUrl}/api/check-ins`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Cookie: cookie,
+                    },
+                    body: JSON.stringify({
+                        ticketCode: concurrentTicketCode,
+                    }),
+                });
+            })
+        );
+
+        assert.deepEqual(
+            responses.map((response) => response.status),
+            Array(8).fill(201)
+        );
+
+        const stored = await pool.query(
+            'SELECT COUNT(*)::int AS count FROM check_ins WHERE attendee_id = ANY($1::bigint[])',
+            [additionalAttendeeIds]
+        );
+
+        assert.equal(stored.rows[0].count, 8);
+    });
+
+    await t.test('check-in SSE replays an event after reconnecting with an older cursor', async () => {
+        const result = await pool.query(
+            'SELECT id::text FROM check_ins WHERE attendee_id = $1',
+            [attendeeId]
+        );
+        assert.equal(result.rowCount, 1);
+
+        const eventId = BigInt(result.rows[0].id);
+        const controller = new AbortController();
+        const response = await fetch(`${baseUrl}/api/check-ins/events`, {
+            headers: {
+                Cookie: cookie,
+                'Last-Event-ID': (eventId - 1n).toString(),
+            },
+            signal: controller.signal,
+        });
+
+        assert.equal(response.status, 200);
+        assert.match(
+            response.headers.get('content-type') || '',
+            /text\/event-stream/
+        );
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let received = '';
+
+        const timeout = setTimeout(() => controller.abort(), 5000);
+
+        try {
+            while (!received.includes(ticketCode)) {
+                const { done, value } = await reader.read();
+                assert.equal(done, false, 'SSE stream closed before replaying the event');
+                received += decoder.decode(value, { stream: true });
+            }
+        } finally {
+            clearTimeout(timeout);
+            await reader.cancel().catch(() => {});
+            controller.abort();
+        }
+
+        assert.match(received, /event: check-in/);
+        assert.match(received, new RegExp(`id: ${eventId}`));
+        assert.match(received, new RegExp(`"ticketCode":"${ticketCode}"`));
+    });
     });
 });
