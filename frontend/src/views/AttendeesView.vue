@@ -886,40 +886,6 @@ async function performCheckIn() {
                     </v-btn>
                 </template>
 
-<style scoped>
-.pagination-container {
-    min-width: 0;
-    max-width: 100%;
-    overflow-x: auto;
-}
-
-.pagination-container :deep(.v-pagination) {
-    min-width: 0;
-    max-width: 100%;
-}
-
-.qr-scanner-frame {
-    width: 100%;
-    overflow: hidden;
-    border-radius: 12px;
-    background: #111;
-    aspect-ratio: 4 / 3;
-}
-
-.qr-scanner-video {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-}
-
-.attendee-qr-code {
-    display: block;
-    width: min(240px, 100%);
-    height: auto;
-    image-rendering: pixelated;
-}
-</style>
 
 
 
@@ -1068,3 +1034,37 @@ async function performCheckIn() {
         </template>
     </v-snackbar>
 </template>
+<style scoped>
+.pagination-container {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.pagination-container :deep(.v-pagination) {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.qr-scanner-frame {
+    width: 100%;
+    overflow: hidden;
+    border-radius: 12px;
+    background: #111;
+    aspect-ratio: 4 / 3;
+}
+
+.qr-scanner-video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.attendee-qr-code {
+    display: block;
+    width: min(240px, 100%);
+    height: auto;
+    image-rendering: pixelated;
+}
+</style>
