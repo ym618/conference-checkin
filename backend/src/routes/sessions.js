@@ -966,7 +966,7 @@ router.post('/:id/restore', requireAuth, requireRole('admin'), async (req, res) 
     const sessionId = Number(req.params.id);
 
     if (
-        !/^[1-9]\\d*$/.test(req.params.id)
+        !/^[1-9]\d*$/.test(req.params.id)
         || !Number.isSafeInteger(sessionId)
     ) {
         return res.status(400).json({
