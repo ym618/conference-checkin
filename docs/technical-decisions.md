@@ -239,8 +239,9 @@ SSE response headers：
 
 使用 SSE 標準的 `Last-Event-ID` header 作為重連游標。
 
-- 初次連線若沒有 `Last-Event-ID`，目前從事件 ID 0 開始重播歷史事件。
-- 有提供 `Last-Event-ID` 時，伺服器只推送 ID 大於該游標的事件。
+- 初次連線由議程頁面提供 `after` query parameter，使用 `GET /api/sessions` 回傳的 `eventCursor`，只接收快照之後的事件。
+- 若沒有提供 `Last-Event-ID` 及 `after`，伺服器才會從事件 ID 0 開始重播歷史事件。
+- 有提供 `Last-Event-ID` 時，伺服器以該游標為準，只推送 ID 大於該游標的事件；此 header 優先於 `after`。
 - `Last-Event-ID` 必須是有效的非負 BIGINT；格式錯誤或超出 BIGINT 範圍時回傳 HTTP 400。
 - 瀏覽器透過 EventSource 自動重連時，會提供上次收到的事件 ID，伺服器依此補送後續事件。
 - 事件資料保存在 PostgreSQL，因此 Node.js process 重啟後，仍可從資料庫讀取事件。
