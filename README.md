@@ -128,7 +128,7 @@
 | `002_create_attendees_and_check_ins.sql` | 建立參加者、出席者異動及報到資料表 |
 | `003_create_conference_schedule.sql` | 建立會議室、講者及議程相關資料表 |
 | `004_create_session_events.sql` | 建立場次異動事件資料表 |
-| `005_create_sessions.sql` | 建立／補充場次資料結構 |
+| `005_create_sessions.sql` | 建立 PostgreSQL session store 資料表 |
 | `006_allow_session_restored_event.sql` | 將 `session.restored` 納入事件類型限制 |
 
 Migration runner 透過 `schema_migrations` 記錄已套用版本；執行時會略過已記錄的 migration。Migration 006 已在目前開發資料庫執行，不應手動重複執行。
