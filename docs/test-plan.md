@@ -120,7 +120,7 @@ ATT-01、ATT-02 已透過實際 API 操作及資料庫查詢驗證，包含原�
 - SSE client disconnect 後會清除連線及相關資源。
 - 前端已接收 `session.created`、`session.updated`、`session.cancelled`、`session.restored`，並更新議程及顯示異動通知；完整多瀏覽器同步情境仍待驗收。
 
-目前尚未測試 Backend 重啟後的補送，也尚未實作前端 `EventSource`、快取及離線處理。
+目前尚未測試 Backend 重啟後的補送；前端 `EventSource` 已整合，但快取及離線處理尚未實作。
 
 ## 6. 效能與人工驗收
 
