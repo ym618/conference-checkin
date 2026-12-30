@@ -130,7 +130,7 @@ Migration：
 
 前端以手機優先設計。參加者議程需能在單手操作情境下快速瀏覽；工作人員報到介面需降低搜尋、確認及報到所需步驟。
 
-目前已完成登入、參加者管理／報到、Admin 議程管理及參加者議程頁；`ScheduleView.vue` 已整合 EventSource，支援四種場次事件與更新通知。離線快取及完整弱網路處理尚未完成。
+目前已完成登入、參加者管理／報到、Admin 議程管理及公開議程；`ScheduleView.vue` 已整合 EventSource。Service Worker 已快取公開議程與必要前端資源，離線及 Slow 4G 的瀏覽器驗收仍待執行。報到 SSE 會更新其他工作人員目前頁面中已載入的票券狀態。
 
 ## 6. Repository 與部署架構
 
@@ -159,7 +159,7 @@ conference-checkin/
 - 執行 Vue production build。
 - 評估由 Express 提供 `frontend/dist` 靜態檔案及 `/api` API、SSE endpoint。
 - Express 與 PostgreSQL 透過環境變數連線。
-- 已採用 Render Free Web Service，展示網址為 `https://conference-checkin-iyfg.onrender.com`，並連接既有 Neon PostgreSQL。Free plan 可能因閒置休眠；正式活動仍需評估常駐方案、容量及備援。Render 環境中的 SSE 長連線與重連行為仍待驗收。
+- 已採用 Render Free Web Service，展示網址為 `https://conference-checkin-iyfg.onrender.com`，並連接既有 Neon PostgreSQL。Free plan 可能因閒置休眠；正式活動仍需評估常駐方案、容量及備援。公開議程 SSE 的長連線及重連仍需完整驗收；報到 SSE 的跨工作人員同步已由使用者在正式環境驗證。
 
 目前以單一 Node.js instance 為實作基線。SSE 連線集合及 polling 機制存在於 Node.js process 內，因此尚不支援多 instance 間的即時事件廣播。
 
@@ -313,7 +313,7 @@ Session-based authentication 使用 `SESSION_SECRET`；Render 部署透過環境
 | 參加者查詢 | 呼叫參加者搜尋及票券查詢 API | 已實作，已驗證 |
 | 更換實際出席者 | 呼叫姓名修改 API，檢查目前資料及異動紀錄 | 已實作，已驗證 |
 | 異動歷程查詢 | 測試有紀錄、無紀錄及不存在的票券 | 已實作，三種情境均已驗證 |
-| 報到不重複 | 同一票券重複及併發請求 | 首次／重複報到已手動驗證；同票券併發 API 測試由 CI #11 通過；8 櫃台負載仍待測 |
+| 報到不重複 | 同一票券重複及併發請求 | 同票券併發 API 測試已通過；8 張不同票券並行及報到 SSE 補送測試新增後待 CI 結果 |
 | 議程查詢 API | 測試日期、房間及跨午夜場次篩選 | 已實作，已驗證 |
 | 場次新增 API | 測試新增場次、資料驗證及權限 | 已實作，已驗證 |
 | 場次修改 API | 測試修改欄位、講者關聯及權限 | 已實作，已驗證 |
@@ -327,12 +327,12 @@ Session-based authentication 使用 `SESSION_SECRET`；Render 部署透過環境
 | SSE heartbeat | 檢查 keep-alive comment | 已手動驗證 |
 | SSE 多 client | 多個瀏覽器同時接收異動 | 尚未測試 |
 | 伺服器重啟補送 | 重啟後依資料庫事件補送 | 設計支援，實際重啟測試待補 |
-| 弱網路 | Chrome DevTools Slow 4G 與離線情境 | 尚未測試 |
-| 前端 SSE 整合 | 使用 EventSource 接收及更新議程 | 已實作；完整弱網路及多 client 驗收待補 |
+| 弱網路 | Chrome DevTools Slow 4G 與離線情境 | Service Worker 已實作；瀏覽器人工驗收尚未執行 |
+| 前端 SSE 整合 | 使用 EventSource 接收及更新議程 | 已實作；報到即時同步已由使用者在正式環境驗收，議程多 client 及重連仍待補 |
 | 登入與正式權限 | Session-based 登入及後端角色檢查 | 已實作並手動驗證 |
 | DEMO 部署 | 驗證服務啟動、DB 連線、SSE 及環境變數 | 已部署；health check、公開議程及 40 場正式資料已確認；Render SSE 長連線及重連仍待測 |
 
-以上 SSE 測試為目前開發環境中的手動測試，不代表已完成自動化測試、多 client 壓力測試或完整弱網路測試。
+上述狀態區分自動化測試、人工驗收及尚待執行項目；不以單一功能的驗收結果推定其他情境也已通過。
 
 ## 11. 暫不採用的技術
 
