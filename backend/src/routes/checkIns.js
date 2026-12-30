@@ -64,7 +64,7 @@ async function pollCheckInEvents() {
                 })}`,
                 '',
                 '',
-            ].join('\\n');
+            ].join('\n');
 
             for (const client of activeClients) {
                 if (
@@ -98,7 +98,7 @@ router.get('/events', requireAuth, async (req, res) => {
 
     if (lastEventHeader !== undefined) {
         if (
-            !/^\\d+$/.test(lastEventHeader)
+            !/^\d+$/.test(lastEventHeader)
             || BigInt(lastEventHeader) > MAX_BIGINT
         ) {
             return res.status(400).json({
@@ -123,7 +123,7 @@ router.get('/events', requireAuth, async (req, res) => {
         'X-Accel-Buffering': 'no',
     });
     res.flushHeaders();
-    res.write(': connected\\n\\n');
+    res.write(': connected\n\n');
 
     const client = {
         res,
@@ -139,7 +139,7 @@ router.get('/events', requireAuth, async (req, res) => {
 
     const heartbeat = setInterval(() => {
         if (!res.destroyed) {
-            res.write(': heartbeat\\n\\n');
+            res.write(': heartbeat\n\n');
         }
     }, 15000);
 
