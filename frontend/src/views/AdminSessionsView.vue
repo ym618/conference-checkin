@@ -6,9 +6,9 @@ import { getSessions } from '../services/sessions';
 import {
     cancelSession,
     createSession,
-    restoreSession,
     getRooms,
     getSpeakers,
+    restoreSession,
     updateSession,
 } from '../services/adminSessions';
 
@@ -114,7 +114,7 @@ function getSessionTimeSlot(session) {
 
     return timeSlotOptions.some((slot) => slot.value === value)
         ? value
-        : timeSlotOptions[0].value;
+        : '';
 }
 
 function toApiDateTime(date, time) {
@@ -193,7 +193,7 @@ function validateForm() {
         !dateOptions.some((option) => option.value === form.value.date)
         || !selectedSlot
     ) {
-        throw new Error('請選擇有效的活動日期與時段。');
+        throw new Error('請選擇有效的活動日期與時段；原場次時間不符合固定時段時，請重新選擇。');
     }
 
     const startsAt = toApiDateTime(form.value.date, selectedSlot.startsAt);
