@@ -143,7 +143,7 @@ router.get('/events', requireAuth, async (req, res) => {
         }
     }, 15000);
 
-    req.on('close', () => {
+    res.on('close', () => {
         clearInterval(heartbeat);
         eventClients.delete(client);
 
