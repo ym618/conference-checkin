@@ -339,6 +339,7 @@ test('API integration: session publishing and concurrent check-in', {
             1,
             'Concurrent requests must leave exactly one check-in record'
         );
+    });
 
     await t.test('eight simultaneous check-ins for different tickets all succeed', async () => {
         const attendees = [];
@@ -440,6 +441,5 @@ test('API integration: session publishing and concurrent check-in', {
         assert.match(received, /event: check-in/);
         assert.match(received, new RegExp(`id: ${eventId}`));
         assert.match(received, new RegExp(`"ticketCode":"${ticketCode}"`));
-    });
     });
 });
