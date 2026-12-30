@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 
 import {
     createSessionEventSource,
@@ -8,7 +8,8 @@ import {
 
 const timeZone = 'Asia/Taipei';
 
-const selectedDate = ref('all');
+const selectedDate = ref(null);
+const selectedTimeSlot = ref('all');
 const selectedRoomId = ref(null);
 
 const sessions = ref([]);
@@ -17,9 +18,15 @@ const eventCursor = ref('0');
 const loading = ref(false);
 const errorMessage = ref('');
 const connectionStatus = ref('disconnected');
+const lastUpdatedAt = ref(null);
 
 let requestId = 0;
 let eventSource = null;
+let highlightTimer = null;
+
+const snackbarSession = ref(null);
+const highlightedSessionId = ref(null);
+const previewSession = ref(null);
 
 function closeEventSource() {
     if (eventSource) {
@@ -92,7 +99,9 @@ function applySessionEvent(event) {
             const roomName = session.room?.name || '未指定會議室';
 
             showSnackbar(
-                `${eventMessage}：${session.title}｜${dateText} ${timeText}｜${roomName}`
+                `${eventMessage}：${session.title}｜${dateText} ${timeText}｜${roomName}`,
+                'success',
+                session
             );
         }
 
@@ -111,6 +120,7 @@ function applySessionEvent(event) {
         }
 
         sessions.value = sortSessions(updatedSessions);
+        lastUpdatedAt.value = new Date();
     } catch (error) {
         console.error('Failed to process session event:', error);
     }
@@ -171,6 +181,7 @@ async function loadSessions() {
 
         sessions.value = sortSessions(result.data);
         eventCursor.value = result.eventCursor;
+        lastUpdatedAt.value = new Date();
 
         connectEventSource(result.eventCursor);
     } catch (error) {
@@ -189,6 +200,7 @@ async function loadSessions() {
 }
 
 watch(selectedDate, () => {
+    selectedTimeSlot.value = 'all';
     selectedRoomId.value = null;
 });
 
@@ -201,16 +213,10 @@ const activityDates = computed(() => {
 const dateOptions = computed(() => {
     const labels = ['活動第一天', '活動第二天'];
 
-    return [
-        {
-            title: '全部日期',
-            value: 'all',
-        },
-        ...activityDates.value.slice(0, 2).map((date, index) => ({
+    return activityDates.value.slice(0, 2).map((date, index) => ({
             title: `${labels[index]}（${formatShortDate(date)}）`,
             value: date,
-        })),
-    ];
+        }));
 });
 
 const dateColorMap = computed(() => {
@@ -222,8 +228,20 @@ const dateColorMap = computed(() => {
     );
 });
 
+const timeSlotOptions = [
+    { title: '全部時段', value: 'all' },
+    { title: '08:00–08:50', value: '08:00' },
+    { title: '09:00–09:50', value: '09:00' },
+    { title: '10:10–11:00', value: '10:10' },
+    { title: '11:10–12:00', value: '11:10' },
+    { title: '14:00–14:50', value: '14:00' },
+    { title: '15:00–15:50', value: '15:00' },
+    { title: '16:10–17:00', value: '16:10' },
+    { title: '17:10–18:00', value: '17:10' },
+];
+
 const dateFilteredSessions = computed(() => {
-    if (selectedDate.value === 'all') {
+    if (!selectedDate.value) {
         return sessions.value;
     }
 
@@ -255,10 +273,16 @@ const roomOptions = computed(() => {
 
 const filteredSessions = computed(() => {
     return dateFilteredSessions.value.filter((session) => {
-        return (
+        const matchesTimeSlot = (
+            selectedTimeSlot.value === 'all'
+            || formatTime(session.starts_at) === selectedTimeSlot.value
+        );
+        const matchesRoom = (
             selectedRoomId.value === null
             || String(session.room?.id) === String(selectedRoomId.value)
         );
+
+        return matchesTimeSlot && matchesRoom;
     });
 });
 
@@ -269,6 +293,19 @@ function formatTime(value) {
         minute: '2-digit',
         hourCycle: 'h23',
     }).format(new Date(value));
+}
+
+function formatLastUpdated(value) {
+    return new Intl.DateTimeFormat('zh-TW', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23',
+    }).format(value);
 }
 
 function formatShortDate(value) {
@@ -312,10 +349,69 @@ const snackbar = ref(false);
 const snackbarMessage = ref('');
 const snackbarColor = ref('success');
 
-function showSnackbar(message, color = 'success') {
+function showSnackbar(message, color = 'success', session = null) {
     snackbarMessage.value = message;
     snackbarColor.value = color;
+    snackbarSession.value = session;
     snackbar.value = true;
+}
+
+function clearHighlight() {
+    if (highlightTimer) {
+        window.clearTimeout(highlightTimer);
+        highlightTimer = null;
+    }
+
+    highlightedSessionId.value = null;
+}
+
+function highlightSession(sessionId) {
+    clearHighlight();
+    highlightedSessionId.value = String(sessionId);
+
+    highlightTimer = window.setTimeout(() => {
+        highlightedSessionId.value = null;
+        highlightTimer = null;
+    }, 5000);
+}
+
+function showPreviewSession(session) {
+    previewSession.value = session;
+}
+
+async function handleSnackbarClick() {
+    const session = snackbarSession.value;
+
+    if (!session) {
+        return;
+    }
+
+    snackbar.value = false;
+
+    const isVisibleInCurrentFilter = filteredSessions.value.some(
+        (item) => String(item.id) === String(session.id)
+    );
+
+    if (!isVisibleInCurrentFilter) {
+        showPreviewSession(session);
+        return;
+    }
+
+    await nextTick();
+
+    const card = document.getElementById(`session-card-${session.id}`);
+
+    if (!card) {
+        showPreviewSession(session);
+        return;
+    }
+
+    card.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+    });
+
+    highlightSession(session.id);
 }
 
 onMounted(() => {
@@ -324,6 +420,10 @@ onMounted(() => {
 
 onUnmounted(() => {
     closeEventSource();
+
+    if (highlightTimer) {
+        window.clearTimeout(highlightTimer);
+    }
 });
 </script>
 
@@ -339,7 +439,14 @@ onUnmounted(() => {
             </p>
         </div>
 
-        <div class="d-flex align-center justify-end mb-3">
+        <div class="d-flex flex-wrap align-center justify-end ga-2 mb-3">
+            <span
+                v-if="lastUpdatedAt"
+                class="text-caption text-medium-emphasis"
+                aria-live="polite"
+            >
+                最後更新：{{ formatLastUpdated(lastUpdatedAt) }}
+            </span>
             <v-chip
                 v-if="connectionStatus === 'connected'"
                 color="success"
@@ -374,7 +481,21 @@ onUnmounted(() => {
                     v-model="selectedDate"
                     :items="dateOptions"
                     label="選擇日期"
+                    placeholder="請先選擇日期"
                     prepend-inner-icon="mdi-calendar"
+                    variant="outlined"
+                    density="comfortable"
+                    hide-details
+                />
+            </v-col>
+
+            <v-col cols="12" sm="6">
+                <v-select
+                    v-model="selectedTimeSlot"
+                    :items="timeSlotOptions"
+                    :disabled="!selectedDate"
+                    label="選擇時段"
+                    prepend-inner-icon="mdi-clock-outline"
                     variant="outlined"
                     density="comfortable"
                     hide-details
@@ -438,10 +559,12 @@ onUnmounted(() => {
                 cols="12"
             >
                 <v-card
+                    :id="`session-card-${session.id}`"
                     variant="outlined"
                     rounded="lg"
                     :class="{
                         'session-cancelled': session.status === 'cancelled',
+                        'session-highlighted': highlightedSessionId === String(session.id),
                     }"
                 >
                     <v-card-text>
@@ -519,13 +642,17 @@ onUnmounted(() => {
                                         </span>
 
                                         <span
-                                            v-if="speaker.title || speaker.company"
+                                            v-if="speaker.title"
+                                            class="text-medium-emphasis d-none d-sm-inline"
+                                        >
+                                            · {{ speaker.title }}
+                                        </span>
+
+                                        <span
+                                            v-if="speaker.company"
                                             class="text-medium-emphasis"
                                         >
-                                            ·
-                                            {{ [speaker.title, speaker.company]
-                                                .filter(Boolean)
-                                                .join(' / ') }}
+                                            · {{ speaker.company }}
                                         </span>
                                     </div>
                                 </div>
@@ -551,20 +678,79 @@ onUnmounted(() => {
         <v-snackbar
             v-model="snackbar"
             :color="snackbarColor"
-            :timeout="3500"
+            :timeout="10000"
             location="bottom end"
+            :class="{ 'snackbar-clickable': snackbarSession }"
+            @click="handleSnackbarClick"
         >
             {{ snackbarMessage }}
 
             <template #actions>
                 <v-btn
                     variant="text"
-                    @click="snackbar = false"
+                    @click.stop="snackbar = false"
                 >
                     關閉
                 </v-btn>
             </template>
         </v-snackbar>
+
+        <div
+            v-if="previewSession"
+            class="session-preview-container"
+        >
+            <v-card
+                class="session-preview-card"
+                rounded="lg"
+                elevation="8"
+            >
+                <v-card-text class="py-3">
+                    <div class="d-flex align-start justify-space-between ga-3">
+                        <div class="min-width-0">
+                            <div class="text-caption text-medium-emphasis mb-1">
+                                此場次目前不符合上方篩選條件
+                            </div>
+
+                            <div class="text-subtitle-1 font-weight-bold">
+                                {{ previewSession.title }}
+                            </div>
+
+                            <div class="text-body-2 mt-1">
+                                {{ formatSessionDate(previewSession.starts_at) }}
+                                · {{ formatTime(previewSession.starts_at) }}–{{ formatTime(previewSession.ends_at) }}
+                            </div>
+
+                            <div class="text-body-2 text-medium-emphasis mt-1">
+                                {{ previewSession.room?.name || '未指定會議室' }}
+                            </div>
+
+                            <div
+                                v-if="previewSession.speakers?.length"
+                                class="text-body-2 text-medium-emphasis mt-1"
+                            >
+                                講師：
+                                {{ previewSession.speakers.map((speaker) => [speaker.name, speaker.company].filter(Boolean).join(' ')).join('、') }}
+                            </div>
+
+                            <div
+                                v-if="previewSession.description"
+                                class="text-body-2 mt-2"
+                            >
+                                {{ previewSession.description }}
+                            </div>
+                        </div>
+
+                        <v-btn
+                            icon="mdi-close"
+                            variant="text"
+                            size="small"
+                            aria-label="關閉場次資訊"
+                            @click="previewSession = null"
+                        />
+                    </div>
+                </v-card-text>
+            </v-card>
+        </div>
     </v-container>
 </template>
 
@@ -575,5 +761,37 @@ onUnmounted(() => {
 
 .session-speakers {
     min-width: 0;
+}
+
+.session-highlighted {
+    border-color: rgb(var(--v-theme-primary)) !important;
+    background-color: rgba(var(--v-theme-primary), 0.12) !important;
+    box-shadow: 0 0 0 3px rgba(var(--v-theme-primary), 0.24) !important;
+    transition:
+        background-color 0.25s ease,
+        box-shadow 0.25s ease,
+        border-color 0.25s ease;
+}
+
+.snackbar-clickable {
+    cursor: pointer;
+}
+
+.session-preview-container {
+    position: fixed;
+    z-index: 2000;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    max-width: 752px;
+    margin-inline: auto;
+    padding: 16px;
+    background-color: rgba(var(--v-theme-primary), 0.55);
+}
+
+.session-preview-card {
+    border: 1px solid rgb(var(--v-theme-primary));
+    background-color: #fff;
+    color: #212121;
 }
 </style>

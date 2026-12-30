@@ -136,6 +136,15 @@ async function submit() {
                     >
                         登入
                     </v-btn>
+
+                    <v-btn
+                        to="/"
+                        variant="text"
+                        block
+                        class="mt-2"
+                    >
+                        返回公開議程
+                    </v-btn>
                 </v-form>
             </v-card-text>
         </v-card>

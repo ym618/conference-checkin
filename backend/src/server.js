@@ -1,5 +1,8 @@
 require('dotenv').config();
 
+const fs = require('node:fs');
+const path = require('node:path');
+
 const express = require('express');
 const session = require('express-session');
 const pgSession = require('connect-pg-simple')(session);
@@ -19,6 +22,8 @@ if (!process.env.SESSION_SECRET) {
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const frontendDist = path.resolve(__dirname, '../../frontend/dist');
+const frontendIndex = path.join(frontendDist, 'index.html');
 
 if (process.env.NODE_ENV === 'production') {
     app.set('trust proxy', 1);
@@ -60,15 +65,29 @@ app.use('/api/sessions', sessionsRouter);
 app.use('/api/rooms', roomsRouter);
 app.use('/api/speakers', speakersRouter);
 
-// Handle requests that do not match any route.
-app.use((req, res) => {
+if (fs.existsSync(frontendDist)) {
+    app.use(express.static(frontendDist));
+}
+
+app.use((req, res, next) => {
+    if (
+        req.method === 'GET'
+        && !req.path.startsWith('/api/')
+        && fs.existsSync(frontendIndex)
+    ) {
+        return res.sendFile(frontendIndex, (error) => {
+            if (error) {
+                next(error);
+            }
+        });
+    }
+
     res.status(404).json({
         error: 'NOT_FOUND',
         message: 'API endpoint not found',
     });
 });
 
-// Centralized error handler.
 app.use((error, req, res, next) => {
     console.error('API error:', error);
 
@@ -85,6 +104,10 @@ app.use((error, req, res, next) => {
     });
 });
 
-app.listen(PORT, () => {
-    console.log(`Server running at http://localhost:${PORT}`);
-});
+if (require.main === module) {
+    app.listen(PORT, () => {
+        console.log(`Server running at http://localhost:${PORT}`);
+    });
+}
+
+module.exports = app;

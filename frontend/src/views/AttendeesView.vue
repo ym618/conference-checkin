@@ -719,7 +719,7 @@ async function performCheckIn() {
     <v-snackbar
         v-model="snackbar"
         :color="snackbarColor"
-        :timeout="3500"
+        :timeout="10000"
         location="bottom"
     >
         {{ snackbarMessage }}

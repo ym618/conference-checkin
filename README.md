@@ -1,6 +1,6 @@
 # Conference Check-in & Live Agenda
 
-> 專案狀態：已完成參加者議程查詢與即時更新、工作人員登入及角色權限、參加者管理與報到、Admin 議程管理等主要功能。場次固定日期／時段驗證及取消場次恢復功能已實作並完成手動驗證；Frontend Production Build 已通過。自動化測試、完整併發／弱網路驗收及正式部署仍待完成。
+> 專案狀態：已完成參加者議程查詢與即時更新、工作人員登入及角色權限、參加者管理與報到、Admin 議程管理等主要功能。已新增後端整合測試及 CI、議程最後成功同步時間、Render 部署設定與需求探索紀錄；CI 實際結果及正式部署仍待驗證。
 > 專案目標：為兩天、約 2,000 人、4 個會議廳的研討會，提供參加者議程查詢、即時場次異動，以及工作人員報到管理功能。
 
 ## 1. 專案背景
@@ -47,7 +47,7 @@
 
 ### 2.4 工作人員
 
-- `staff` 櫃台人員負責查詢名單、修改實際出席者姓名、處理現場報名及執行報到，不可發布場次異動。
+- `staff` 櫃台人員負責查詢名單、修改實際出席者姓名及執行報到，不可發布場次異動；現場報名建立功能目前尚未實作。
 - `admin` 大會異動管理人員可執行櫃台作業，並管理場次。
 - 櫃台可能使用工作人員自己的手機或租用平板；異動發布人員主要使用手機。
 
@@ -87,7 +87,7 @@
 | Migration | 原生 SQL + Node.js migration runner | Migration 001–006 已建立；已執行的版本由資料庫紀錄 |
 | API | REST | 參加者、報到、登入、議程及管理 API 已實作 |
 | Realtime | Server-Sent Events（SSE） | 事件持久化、即時推送及斷線補送已實作並手動驗證 |
-| Deployment | 尚未定案 | 尚未部署及驗證 |
+| Deployment | Render Blueprint | 已新增同源部署設定；尚未實際部署 |
 
 ### 5.1 主要技術決策
 
@@ -141,6 +141,7 @@ Migration runner 透過 `schema_migrations` 記錄已套用版本；執行時會
 - 客戶確認、工程假設與待釐清事項：[`assumptions.md`](assumptions.md)
 - 自動化測試與驗收：[`docs/test-plan.md`](docs/test-plan.md)
 - AI 協作紀錄：[`docs/ai-collaboration.md`](docs/ai-collaboration.md)
+- 需求探索與客戶確認：[`docs/requirements-discovery.md`](docs/requirements-discovery.md)
 
 ## 8. 刻意不納入第一版的範圍
 
@@ -224,8 +225,9 @@ Vite 開發伺服器會將 `/api` 請求 proxy 至 `http://localhost:3000`。
 - 議程日期／會議室篩選、SSE 即時更新及事件提示。
 - Backend 中斷時顯示連線狀態，恢復後自動重新連線。
 - Frontend production build 已成功。
+- 公開議程顯示最後成功取得議程快照或套用 SSE 事件的時間；尚待部署後實際瀏覽器驗收。
 
-以上是已執行的手動驗證與建置檢查，不代表已具備自動化測試或完整併發、壓力及弱網路測試。
+以上是已執行的手動驗證與建置檢查。自動化測試已新增，執行結果以 GitHub Actions 為準；目前仍未完成完整併發負載、壓力及弱網路測試。
 
 ## 10. 專案目錄
 
@@ -240,6 +242,8 @@ conference-checkin/
 │   │       ├── 004_create_session_events.sql
 │   │       ├── 005_create_sessions.sql
 │   │       └── 006_allow_session_restored_event.sql
+│   ├── test/
+│   │   └── api.integration.test.js
 │   └── src/
 │       ├── routes/
 │       │   ├── attendees.js
@@ -263,8 +267,12 @@ conference-checkin/
 │       │   └── ScheduleView.vue
 │       ├── App.vue
 │       └── main.js
+├── .github/
+│   └── workflows/
+│       └── ci.yml
 ├── docs/
 │   ├── ai-collaboration.md
+│   ├── requirements-discovery.md
 │   ├── architecture-api-data.md
 │   ├── database-design.md
 │   ├── flow-page-plan.md
@@ -277,19 +285,46 @@ conference-checkin/
 
 ## 11. 尚待驗收的項目
 
-- 同一張識別證由兩個櫃台同時報到時，只有一筆成功；目前已驗證重複報到，但真正的併發請求測試仍待補。
 - 8 個櫃台同時作業及報到流程 3 秒目標，尚未完成負載與實測。
 - SSE 多 client、伺服器重啟後補送及長時間連線，仍需進一步驗證。
 - 議程 snapshot 與 SSE eventCursor 已透過共用 advisory lock 實作銜接；競爭條件測試仍待補。
-- Chrome DevTools Slow 4G、離線及恢復連線情境尚未完整驗收。
-- 自動化測試尚未完成。
-- 正式部署平台及可操作 DEMO 網址尚未定案。
+- Chrome DevTools Slow 4G、離線及恢復連線情境尚未完整驗收。議程頁已顯示最後一次成功取得快照或套用 SSE 事件的本機時間。
+- 已新增 Node.js 內建測試框架的後端整合測試，涵蓋場次新增／修改事件持久化及同票券雙請求併發報到；GitHub Actions 會在 PostgreSQL 16 測試資料庫執行，實際通過狀態以 workflow 為準。
+- 已新增 Render Blueprint 與同源前後端部署設定；實際部署及可操作網址仍待連接部署平台與 PostgreSQL 資料庫後填入。
 
 ## 12. 作業資訊（完成後補齊）
 
 - 實際投入時間：`[完成後填寫]`
 - 可操作網址：`[部署後填寫]`
+- 部署平台：Render（Blueprint 已準備，尚未實際部署）
 - GitHub Repository：`https://github.com/ym618/conference-checkin`
-- 部署平台：`[確認後填寫]`
 
 AI 使用及人工審查紀錄見 [`docs/ai-collaboration.md`](docs/ai-collaboration.md)。只記錄實際發生的使用情況，不預先填寫尚未發生的錯誤或成果。
+
+
+## 13. Render 部署（單一來源）
+
+本專案提供根目錄的 render.yaml，以單一 Render Web Service 同時提供 Express API 與 Vue 靜態檔案，讓前端使用同源的 /api 路徑及 session cookie。
+
+1. 在 Render 建立 Blueprint，選擇本 Repository 及包含 render.yaml 的分支。
+2. 建立或選擇 PostgreSQL 資料庫（目前程式使用 PostgreSQL；Render Web Service 的 DATABASE_URL 必須指向可連線的資料庫）。
+3. 在 Web Service 環境變數設定 DATABASE_URL；SESSION_SECRET 由 Blueprint 產生，不要提交或公開。
+4. 部署完成後，確認 https://<你的服務網址>/api/health 回傳 status: ok。
+5. Blueprint 的 start command 會先執行 migration runner，再啟動 API；runner 會略過已套用的 migration。
+6. 在可連線至同一 PostgreSQL 資料庫的環境建立管理員帳號：設定相同的 DATABASE_URL 後執行 npm run staff:create --prefix backend，依互動提示輸入帳號、密碼及角色。
+7. 以實際服務網址測試公開議程、工作人員登入、場次管理及報到，再將網址填入第 12 節。
+
+目前 Blueprint 使用 Render Free plan，適合短期展示及面試 DEMO；免費服務可能因閒置休眠，不應直接視為可承載正式 2,000 人活動的 production SLA。正式活動需另行評估常駐方案、資料庫容量、備援、連線數及負載。
+
+## 14. 自動化測試
+
+後端測試使用 Node.js 內建 node:test，不需新增測試框架相依套件。測試會在專用 PostgreSQL 資料庫執行 migration，建立獨立假資料，並於結束時清除測試資料。
+
+本機執行前，請先建立專用、可丟棄的測試資料庫，設定 TEST_DATABASE_URL，再執行：
+
+```bash
+cd backend
+TEST_DATABASE_URL="postgresql://..." npm test
+```
+
+不要將正式或共用開發資料庫當作測試資料庫。未設定 TEST_DATABASE_URL 時，整合測試會標示為 skipped；GitHub Actions 會啟動一次性的 PostgreSQL 16 服務並執行測試。

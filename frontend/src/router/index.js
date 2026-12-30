@@ -21,9 +21,6 @@ const router = createRouter({
             path: '/',
             name: 'schedule',
             component: ScheduleView,
-            meta: {
-                requiresAuth: true,
-            },
         },
         {
             path: '/staff/attendees',
