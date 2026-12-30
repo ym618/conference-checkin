@@ -16,13 +16,13 @@ flowchart LR
 
 ### 1.1 元件責任
 
-- **Frontend**：Vue 3 + Vuetify 3，預計提供參加者議程及工作人員操作介面；目前已完成基礎專案初始化，業務介面尚未實作。
+- **Frontend**：Vue 3 + Vuetify 3，已完成登入、參加者查詢／管理、報到及 Admin 議程管理等主要介面，參加者議程頁已整合 SSE 即時更新。
 - **Backend**：Node.js + Express 5，處理 REST API、資料交易、角色權限檢查及 SSE。
 - **Database**：Neon PostgreSQL，保存參加者、票券、報到、工作人員、議程及異動事件。
 - **SSE**：由 Backend 讀取 PostgreSQL 中已持久化的場次異動事件，提供即時更新及斷線補送。
 - **Excel 匯入**：預計提供報名資料匯入流程，目前尚未實作。
 
-目前後端已完成參加者查詢、姓名更換、報到、議程查詢、場次異動發布及 SSE 串流等基礎 API，並已進行手動測試。正式登入驗證、前端業務介面、自動化測試及部署仍待完成。
+目前已完成 Session-based 工作人員登入、角色權限、參加者查詢／姓名更換／報到、議程查詢、Admin 場次管理及 SSE 即時更新等主要功能。自動化測試、併發及弱網路驗收、正式部署仍待完成。
 
 ## 2. 即時機制：SSE
 
@@ -32,13 +32,13 @@ flowchart LR
 
 ### 2.2 初次載入及連線
 
-目前預計採用議程快照搭配 SSE 的方式提供參加者即時更新。
+目前採用議程快照搭配 SSE 的方式提供參加者即時更新，並以共同 advisory lock 保護快照與事件游標的銜接。
 
 目前已實作：
 
-1. 前端可透過 `GET /api/sessions` 取得議程資料，支援日期及會議室篩選。
-2. SSE 使用 `GET /api/sessions/events` 建立連線。
-3. 初次連線未提供 `Last-Event-ID` 時，後端從事件 ID `0` 開始重播已保存的事件。
+1. 前端透過 `GET /api/sessions` 取得議程資料及 `eventCursor`，支援日期篩選。
+2. 前端使用 `GET /api/sessions/events?after=<eventCursor>` 建立 SSE 連線。
+3. 初次連線使用快照回傳的 `eventCursor` 作為 `after`；瀏覽器自動重連時使用 `Last-Event-ID`。
 4. 後端維持 SSE 連線，並定期檢查資料庫是否有新事件。
 
 尚未實作：
@@ -63,6 +63,7 @@ flowchart LR
 - `session.created`
 - `session.updated`
 - `session.cancelled`
+- `session.restored`
 
 事件 payload 保存異動後的完整場次 snapshot，包含場次資料、會議室及講者資訊。
 
@@ -93,7 +94,7 @@ SELECT pg_advisory_xact_lock(20261228, 1);
 - 事件游標失效時重新取得完整議程快照的流程。
 - 事件保留期限及過期游標處理策略。
 
-目前沒有提供 `after` query parameter；初次連線及自動重連均使用 `Last-Event-ID` 機制。初次連線未提供該 header 時，會從 ID `0` 開始重播歷史事件。
+初次連線可使用 `after` query parameter 指定快照游標；瀏覽器自動重連時，`Last-Event-ID` 優先於 `after`。若兩者皆未提供，後端從 ID `0` 開始重播歷史事件。
 
 ### 2.5 風險與替代方案
 
@@ -123,7 +124,7 @@ SELECT pg_advisory_xact_lock(20261228, 1);
 | `session_events` | 持久化場次異動事件 | `id` 為遞增事件游標；`payload` 保存完整場次 snapshot |
 | `schema_migrations` | Migration 執行紀錄 | 以 migration filename 作為版本識別 |
 
-Migration 001～004 已完成，主要資料表、索引及約束已建立並經過資料庫檢查。
+Migration 001～006 已完成，主要資料表、索引、約束及 `session.restored` event type 已建立；Migration 006 已套用，不可重複手動執行。
 
 ### 3.1 報名名額與實際出席者
 
@@ -164,13 +165,13 @@ Migration 001～004 已完成，主要資料表、索引及約束已建立並經
 `session_events` 是持久化事件紀錄，也是 SSE 斷線補送依據。場次目前狀態仍以 `sessions` 及其關聯資料為準。
 
 - `session_events.id` 使用遞增 BIGINT identity，作為 SSE event ID。
-- `event_type` 限定 `session.created`、`session.updated` 及 `session.cancelled`。
+- `event_type` 限定 `session.created`、`session.updated`、`session.cancelled` 及 `session.restored`。
 - `payload` 使用 JSONB，保存異動後的完整場次 snapshot。
 - `session_id` 及 `published_by` 分別參照場次及發布者。
 - 事件資料與場次更新在同一個 transaction 中完成。
 - 場次異動交易使用共同 advisory lock，避免事件 ID 順序與 transaction commit 順序不一致。
 
-目前已完成事件建立、持久化、SSE 推送及斷線補送的手動測試。
+目前已完成事件建立、持久化、SSE 推送及單筆斷線補送的手動測試；多事件補送及快照游標競爭條件仍需補測。
 
 ## 4. API 規劃與實作狀態
 
@@ -192,11 +193,11 @@ Migration 001～004 已完成，主要資料表、索引及約束已建立並經
 
 | Method | Endpoint | 權限 | 狀態 | 說明 |
 |---|---|---|---|---|
-| POST | `/api/staff/login` | 公開 | 尚未實作 | 工作人員登入 |
-| POST | `/api/staff/logout` | 已登入 | 尚未實作 | 登出 |
-| GET | `/api/staff/me` | 已登入 | 尚未實作 | 取得目前登入者及角色 |
+| POST | `/api/auth/login` | 公開 | 已實作 | 工作人員登入，建立 session |
+| POST | `/api/auth/logout` | 已登入 | 已實作 | 登出並銷毀 session |
+| GET | `/api/auth/me` | 已登入 | 已實作 | 取得目前登入者及角色 |
 
-正式登入及驗證機制尚未完成。目前後端部分操作 API 暫時使用 `staffUserId` 識別操作人員。
+正式登入使用 `express-session` 與 PostgreSQL session store；密碼以 bcryptjs 比對雜湊值，登入時重新產生 session ID。
 
 ### 4.3 參加者查詢與報到
 
@@ -227,8 +228,9 @@ Migration 001～004 已完成，主要資料表、索引及約束已建立並經
 | POST | `/api/sessions` | 已實作 | 新增場次並建立 `session.created` 事件 |
 | PATCH | `/api/sessions/:id` | 已實作 | 修改場次並建立 `session.updated` 事件 |
 | POST | `/api/sessions/:id/cancel` | 已實作 | 取消場次並建立 `session.cancelled` 事件 |
+| POST | `/api/sessions/:id/restore` | 已實作 | 恢復已取消場次並建立 `session.restored` 事件 |
 
-目前 API 已實作 `admin` 角色檢查，`staff` 無法發布場次異動。已手動驗證新增、修改、取消、重複取消及權限拒絕等情境。
+目前 API 已實作 `admin` 角色檢查，`staff` 無法發布場次異動。已手動驗證新增、修改、取消、恢復、重複取消、恢復正常場次及權限拒絕等情境。
 
 尚未實作：
 
@@ -263,8 +265,8 @@ RETURNING id, attendee_id, checked_in_at, checked_in_by;
 ## 6. 安全與資料處理
 
 - QR Code 不應直接包含姓名、手機等個資。
-- 工作人員查詢、報到及資料修改 API 必須要求登入；目前正式登入驗證尚未實作。
-- 目前部分 API 使用 request body 傳入 `staffUserId`，僅為開發階段暫時方案，正式部署前必須改由已驗證的使用者身分取得。
+- 工作人員查詢、報到及資料修改 API 必須要求登入；目前已使用 session-based authentication。
+- 操作者 ID 由後端已驗證的 session user 取得，不接受 client 自行指定操作者 ID。
 - 搜尋結果只回傳櫃台辨識所需欄位。
 - 密碼需使用適當的單向雜湊，不可明文儲存。
 - 場次異動發布權限必須由後端檢查，不能只依賴前端顯示控制。
