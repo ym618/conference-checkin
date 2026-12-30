@@ -16,7 +16,7 @@
 - 報到一次後，兩天活動期間皆有效，不追蹤每日進出場紀錄。
 - 同一張票券只能成功報到一次，由 PostgreSQL 約束及交易保證。
 - 場次異動必須持久化，作為 SSE 即時推送及斷線補送的依據。
-- 工作人員角色及權限由後端檢查；目前尚未實作正式登入驗證，工作人員 ID 暫時由 API request body 傳入，僅供開發及測試使用。
+- 工作人員角色及權限由後端檢查；目前使用 Session-based authentication，操作者 ID 由已驗證的 session 取得。
 
 ## 2. 資料表總覽
 
@@ -130,7 +130,7 @@
 
 初版不開放公開註冊。帳號由管理流程建立，不在 migration 中寫入明文密碼或假管理員帳號。
 
-目前 API 已有角色檢查，但尚未實作正式登入驗證。`staffUserId` 暫時由 request body 傳入，不能視為正式安全機制。正式部署前必須加入登入驗證，並由後端根據已驗證的身分取得工作人員 ID。
+目前已實作 Session-based 登入驗證，使用 `express-session` 搭配 PostgreSQL session store；登入密碼以 bcryptjs 比對雜湊值，登入時重新產生 session ID。API 操作者 ID 由後端 session 取得，不接受 client 傳入 `staffUserId`。
 
 ### 3.6 rooms
 
@@ -202,10 +202,11 @@
 - `session.created`
 - `session.updated`
 - `session.cancelled`
+- `session.restored`
 
 約束：
 
-- `event_type` 透過 CHECK 限制為上述三種事件。
+- `event_type` 透過 CHECK 限制為上述四種事件。
 - `payload` 透過 `jsonb_typeof(payload) = 'object'` 確保內容為 JSON object。
 - `session_id` 與 `published_by` 均有外鍵約束。
 
@@ -316,6 +317,8 @@ backend/
 | 002 | `attendees`、`attendee_changes`、`check_ins` | 已完成並驗證 |
 | 003 | `rooms`、`speakers`、`sessions`、`session_speakers` | 已完成並驗證 |
 | 004 | `session_events` | 已完成並驗證 |
+| 005 | `sessions` | 已完成並驗證 |
+| 006 | 允許 `session.restored` event type | 已完成並驗證 |
 
 ## 7. 索引與約束原則
 
@@ -343,7 +346,7 @@ backend/
 
 - `staff_users.role`：限制為 `admin` 或 `staff`。
 - `sessions.status`：限制為 `scheduled` 或 `cancelled`。
-- `session_events.event_type`：限制為 `session.created`、`session.updated` 或 `session.cancelled`。
+- `session_events.event_type`：限制為 `session.created`、`session.updated`、`session.cancelled` 或 `session.restored`。
 - `session_events.payload`：必須為 JSON object。
 
 所有外鍵應明確定義，避免留下孤兒資料。
@@ -357,7 +360,7 @@ backend/
 | PostgreSQL / Neon 連線 | 已驗證 |
 | `pg` connection pool | 已建立 |
 | Migration runner | 已完成並驗證 |
-| Migration 001–004 | 已完成並驗證 |
+| Migration 001–006 | 已完成並驗證 |
 | `companies` | 已建立 |
 | `staff_users` | 已建立 |
 | `attendees` | 已建立 |
@@ -372,7 +375,7 @@ backend/
 | 更換出席者及異動歷程 API | 已實作並驗證 |
 | 報到 API | 已實作，首次及重複報到已驗證 |
 | 議程查詢 API | 已實作並驗證 |
-| 場次新增、修改及取消 API | 已實作並驗證 |
+| 場次新增、修改、取消及恢復 API | 已實作並驗證 |
 | 場次發布權限檢查 | 已實作並驗證 |
 | 場次資料及事件同一交易 | 已實作 |
 | SSE 即時事件推送 | 已實作並手動驗證 |
@@ -380,7 +383,7 @@ backend/
 | SSE 無效游標處理 | 已實作並手動驗證 |
 | SSE 斷線補送 | 已實作並手動驗證 |
 | SSE 多 instance 廣播 | 尚未支援 |
-| 正式登入驗證 | 尚未實作 |
+| Session-based 登入驗證 | 已實作並手動驗證 |
 | 併發報到測試 | 尚未完成 |
 | SSE 多 client 壓力測試 | 尚未完成 |
 
