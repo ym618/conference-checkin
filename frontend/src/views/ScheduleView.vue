@@ -685,43 +685,62 @@ onUnmounted(() => {
             </template>
         </v-snackbar>
 
-        <v-card
+        <div
             v-if="previewSession"
-            class="session-preview-card"
-            rounded="lg"
-            elevation="8"
+            class="session-preview-container"
         >
-            <v-card-text class="py-3">
-                <div class="d-flex align-start justify-space-between ga-3">
-                    <div class="min-width-0">
-                        <div class="text-caption text-medium-emphasis mb-1">
-                            此場次目前不符合上方篩選條件
+            <v-card
+                class="session-preview-card"
+                rounded="lg"
+                elevation="8"
+            >
+                <v-card-text class="py-3">
+                    <div class="d-flex align-start justify-space-between ga-3">
+                        <div class="min-width-0">
+                            <div class="text-caption text-medium-emphasis mb-1">
+                                此場次目前不符合上方篩選條件
+                            </div>
+
+                            <div class="text-subtitle-1 font-weight-bold">
+                                {{ previewSession.title }}
+                            </div>
+
+                            <div class="text-body-2 mt-1">
+                                {{ formatSessionDate(previewSession.starts_at) }}
+                                · {{ formatTime(previewSession.starts_at) }}–{{ formatTime(previewSession.ends_at) }}
+                            </div>
+
+                            <div class="text-body-2 text-medium-emphasis mt-1">
+                                {{ previewSession.room?.name || '未指定會議室' }}
+                            </div>
+
+                            <div
+                                v-if="previewSession.speakers?.length"
+                                class="text-body-2 text-medium-emphasis mt-1"
+                            >
+                                講師：
+                                {{ previewSession.speakers.map((speaker) => [speaker.name, speaker.company].filter(Boolean).join(' ')).join('、') }}
+                            </div>
+
+                            <div
+                                v-if="previewSession.description"
+                                class="text-body-2 mt-2"
+                            >
+                                {{ previewSession.description }}
+                            </div>
                         </div>
 
-                        <div class="text-subtitle-1 font-weight-bold">
-                            {{ previewSession.title }}
-                        </div>
-
-                        <div class="text-body-2 mt-1">
-                            {{ formatSessionDate(previewSession.starts_at) }}
-                            · {{ formatTime(previewSession.starts_at) }}–{{ formatTime(previewSession.ends_at) }}
-                        </div>
-
-                        <div class="text-body-2 text-medium-emphasis mt-1">
-                            {{ previewSession.room?.name || '未指定會議室' }}
-                        </div>
+                        <v-btn
+                            icon="mdi-close"
+                            variant="text"
+                            size="small"
+                            aria-label="關閉場次資訊"
+                            @click="previewSession = null"
+                        />
                     </div>
-
-                    <v-btn
-                        icon="mdi-close"
-                        variant="text"
-                        size="small"
-                        aria-label="關閉場次資訊"
-                        @click="previewSession = null"
-                    />
-                </div>
-            </v-card-text>
-        </v-card>
+                </v-card-text>
+            </v-card>
+        </div>
     </v-container>
 </template>
 
@@ -748,13 +767,21 @@ onUnmounted(() => {
     cursor: pointer;
 }
 
-.session-preview-card {
+.session-preview-container {
     position: fixed;
     z-index: 2000;
-    right: 16px;
-    bottom: 16px;
-    left: 16px;
-    max-width: 720px;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    max-width: 752px;
     margin-inline: auto;
+    padding: 16px;
+    background-color: rgba(var(--v-theme-primary), 0.55);
+}
+
+.session-preview-card {
+    border: 1px solid rgb(var(--v-theme-primary));
+    background-color: #fff;
+    color: #212121;
 }
 </style>
