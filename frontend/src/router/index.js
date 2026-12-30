@@ -44,7 +44,24 @@ const router = createRouter({
 });
 
 router.beforeEach(async (to) => {
-    await initializeAuth();
+    try {
+        await initializeAuth();
+    } catch (error) {
+        // Public pages, including the schedule, must remain accessible offline.
+        // Protected pages still require a successful authentication check.
+        console.warn('Unable to initialize authentication:', error);
+
+        if (to.meta.requiresAuth) {
+            return {
+                name: 'login',
+                query: {
+                    redirect: to.fullPath,
+                },
+            };
+        }
+
+        return true;
+    }
 
     const isAuthenticated = Boolean(authState.user);
 
