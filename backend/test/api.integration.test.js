@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const http = require('node:http');
 const test = require('node:test');
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -406,37 +407,63 @@ test('API integration: session publishing and concurrent check-in', {
         assert.equal(result.rowCount, 1);
 
         const eventId = BigInt(result.rows[0].id);
-        const controller = new AbortController();
-        const response = await fetch(`${baseUrl}/api/check-ins/events`, {
-            headers: {
-                Cookie: cookie,
-                'Last-Event-ID': (eventId - 1n).toString(),
-            },
-            signal: controller.signal,
+        const received = await new Promise((resolve, reject) => {
+            let content = '';
+            let settled = false;
+            let request;
+
+            const timeout = setTimeout(() => {
+                if (!settled) {
+                    settled = true;
+                    request.destroy();
+                    reject(new Error('Timed out waiting for the check-in SSE replay'));
+                }
+            }, 5000);
+
+            request = http.get(
+                `${baseUrl}/api/check-ins/events`,
+                {
+                    headers: {
+                        Cookie: cookie,
+                        'Last-Event-ID': (eventId - 1n).toString(),
+                    },
+                },
+                (response) => {
+                    if (
+                        response.statusCode !== 200
+                        || !/text\/event-stream/.test(
+                            response.headers['content-type'] || ''
+                        )
+                    ) {
+                        settled = true;
+                        clearTimeout(timeout);
+                        response.resume();
+                        reject(new Error('Expected an authenticated SSE response'));
+                        return;
+                    }
+
+                    response.setEncoding('utf8');
+                    response.on('data', (chunk) => {
+                        content += chunk;
+
+                        if (!settled && content.includes(ticketCode)) {
+                            settled = true;
+                            clearTimeout(timeout);
+                            request.destroy();
+                            resolve(content);
+                        }
+                    });
+                }
+            );
+
+            request.on('error', (error) => {
+                if (!settled) {
+                    settled = true;
+                    clearTimeout(timeout);
+                    reject(error);
+                }
+            });
         });
-
-        assert.equal(response.status, 200);
-        assert.match(
-            response.headers.get('content-type') || '',
-            /text\/event-stream/
-        );
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let received = '';
-
-        const timeout = setTimeout(() => controller.abort(), 5000);
-
-        try {
-            while (!received.includes(ticketCode)) {
-                const { done, value } = await reader.read();
-                assert.equal(done, false, 'SSE stream closed before replaying the event');
-                received += decoder.decode(value, { stream: true });
-            }
-        } finally {
-            clearTimeout(timeout);
-            controller.abort();
-        }
 
         assert.match(received, /event: check-in/);
         assert.match(received, new RegExp(`id: ${eventId}`));
