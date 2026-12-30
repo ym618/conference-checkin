@@ -22,7 +22,6 @@ const connectionStatus = ref('disconnected');
 let requestId = 0;
 let eventSource = null;
 let highlightTimer = null;
-let previewTimer = null;
 
 const snackbarSession = ref(null);
 const highlightedSessionId = ref(null);
@@ -361,15 +360,7 @@ function highlightSession(sessionId) {
 }
 
 function showPreviewSession(session) {
-    if (previewTimer) {
-        window.clearTimeout(previewTimer);
-    }
-
     previewSession.value = session;
-    previewTimer = window.setTimeout(() => {
-        previewSession.value = null;
-        previewTimer = null;
-    }, 5000);
 }
 
 async function handleSnackbarClick() {
@@ -416,10 +407,6 @@ onUnmounted(() => {
 
     if (highlightTimer) {
         window.clearTimeout(highlightTimer);
-    }
-
-    if (previewTimer) {
-        window.clearTimeout(previewTimer);
     }
 });
 </script>
