@@ -1,6 +1,6 @@
 # Conference Check-in & Live Agenda
 
-> 專案狀態：已完成參加者議程查詢與即時更新、工作人員登入及角色權限、參加者管理與報到、Admin 議程管理等主要功能。已新增後端整合測試及 CI、議程最後成功同步時間、Render 部署設定與需求探索紀錄；CI 實際結果及正式部署仍待驗證。
+> 專案狀態：主要功能、後端整合測試及 CI 已完成；GitHub Actions CI #11 通過。系統已部署至 Render，並以既有 Neon PostgreSQL 作為資料庫；公開網站及 `/api/health` 已由使用者實際確認。Neon 中保留 40 場正式議程，另外 5 筆測試場次已清除。完整弱網路、負載及效能驗收仍待執行。
 > 專案目標：為兩天、約 2,000 人、4 個會議廳的研討會，提供參加者議程查詢、即時場次異動，以及工作人員報到管理功能。
 
 ## 1. 專案背景
@@ -87,7 +87,7 @@
 | Migration | 原生 SQL + Node.js migration runner | Migration 001–006 已建立；已執行的版本由資料庫紀錄 |
 | API | REST | 參加者、報到、登入、議程及管理 API 已實作 |
 | Realtime | Server-Sent Events（SSE） | 事件持久化、即時推送及斷線補送已實作並手動驗證 |
-| Deployment | Render Blueprint | 已新增同源部署設定；尚未實際部署 |
+| Deployment | Render Web Service（Render Free） | 已部署並通過 health check；使用既有 Neon PostgreSQL |
 
 ### 5.1 主要技術決策
 
@@ -225,7 +225,7 @@ Vite 開發伺服器會將 `/api` 請求 proxy 至 `http://localhost:3000`。
 - 議程日期／會議室篩選、SSE 即時更新及事件提示。
 - Backend 中斷時顯示連線狀態，恢復後自動重新連線。
 - Frontend production build 已成功。
-- 公開議程顯示最後成功取得議程快照或套用 SSE 事件的時間；尚待部署後實際瀏覽器驗收。
+- 公開議程顯示最後成功取得議程快照或套用 SSE 事件的時間；已部署後由使用者實際瀏覽器確認。
 
 以上是已執行的手動驗證與建置檢查。自動化測試已新增，執行結果以 GitHub Actions 為準；目前仍未完成完整併發負載、壓力及弱網路測試。
 
@@ -289,14 +289,14 @@ conference-checkin/
 - SSE 多 client、伺服器重啟後補送及長時間連線，仍需進一步驗證。
 - 議程 snapshot 與 SSE eventCursor 已透過共用 advisory lock 實作銜接；競爭條件測試仍待補。
 - Chrome DevTools Slow 4G、離線及恢復連線情境尚未完整驗收。議程頁已顯示最後一次成功取得快照或套用 SSE 事件的本機時間。
-- 已新增 Node.js 內建測試框架的後端整合測試，涵蓋場次新增／修改事件持久化及同票券雙請求併發報到；GitHub Actions 會在 PostgreSQL 16 測試資料庫執行，實際通過狀態以 workflow 為準。
-- 已新增 Render Blueprint 與同源前後端部署設定；實際部署及可操作網址仍待連接部署平台與 PostgreSQL 資料庫後填入。
+- 已新增 Node.js 內建測試框架的後端整合測試，涵蓋場次新增／修改事件持久化及同票券雙請求併發報到；GitHub Actions CI #11 已使用 PostgreSQL 16 執行並通過。
+- Render 同源前後端服務已部署並可公開操作：`https://conference-checkin-iyfg.onrender.com`。Render Web Service 的 `DATABASE_URL` 指向既有 Neon PostgreSQL；`/api/health` 已確認正常。
 
 ## 12. 作業資訊（完成後補齊）
 
 - 實際投入時間：`[完成後填寫]`
-- 可操作網址：`[部署後填寫]`
-- 部署平台：Render（Blueprint 已準備，尚未實際部署）
+- 可操作網址：`https://conference-checkin-iyfg.onrender.com`
+- 部署平台：Render Web Service（Free plan），資料庫使用既有 Neon PostgreSQL
 - GitHub Repository：`https://github.com/ym618/conference-checkin`
 
 AI 使用及人工審查紀錄見 [`docs/ai-collaboration.md`](docs/ai-collaboration.md)。只記錄實際發生的使用情況，不預先填寫尚未發生的錯誤或成果。
@@ -304,7 +304,7 @@ AI 使用及人工審查紀錄見 [`docs/ai-collaboration.md`](docs/ai-collabora
 
 ## 13. Render 部署（單一來源）
 
-本專案提供根目錄的 render.yaml，以單一 Render Web Service 同時提供 Express API 與 Vue 靜態檔案，讓前端使用同源的 /api 路徑及 session cookie。
+本專案提供根目錄的 render.yaml，以單一 Render Web Service 同時提供 Express API 與 Vue 靜態檔案，讓前端使用同源的 /api 路徑及 session cookie。此設定已部署至目前的展示服務：`https://conference-checkin-iyfg.onrender.com`，並連接既有 Neon PostgreSQL。
 
 1. 在 Render 建立 Blueprint，選擇本 Repository 及包含 render.yaml 的分支。
 2. 建立或選擇 PostgreSQL 資料庫（目前程式使用 PostgreSQL；Render Web Service 的 DATABASE_URL 必須指向可連線的資料庫）。
