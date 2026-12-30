@@ -253,7 +253,7 @@ test('API integration: session publishing and concurrent check-in', {
     });
 
     await t.test('staff can create an on-site registration and reuse an existing company', async () => {
-        const response = await fetch(\`${baseUrl}/api/attendees/on-site\`, {
+        const response = await fetch(`${baseUrl}/api/attendees/on-site`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -278,11 +278,11 @@ test('API integration: session publishing and concurrent check-in', {
         assert.equal(result.data.checked_in_at, null);
 
         const stored = await pool.query(
-            \`
+            `
             SELECT company_id, registered_name, name, ticket_code
             FROM attendees
             WHERE id = $1
-            \`,
+            `,
             [onSiteAttendeeId]
         );
 
