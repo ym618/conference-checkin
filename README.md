@@ -47,7 +47,7 @@
 
 ### 2.4 工作人員
 
-- `staff` 櫃台人員負責查詢名單、修改實際出席者姓名、處理現場報名及執行報到，不可發布場次異動。
+- `staff` 櫃台人員負責查詢名單、修改實際出席者姓名及執行報到，不可發布場次異動；現場報名建立功能目前尚未實作。
 - `admin` 大會異動管理人員可執行櫃台作業，並管理場次。
 - 櫃台可能使用工作人員自己的手機或租用平板；異動發布人員主要使用手機。
 
@@ -298,7 +298,6 @@ conference-checkin/
 - 可操作網址：`[部署後填寫]`
 - 部署平台：Render（Blueprint 已準備，尚未實際部署）
 - GitHub Repository：`https://github.com/ym618/conference-checkin`
-- 部署平台：`[確認後填寫]`
 
 AI 使用及人工審查紀錄見 [`docs/ai-collaboration.md`](docs/ai-collaboration.md)。只記錄實際發生的使用情況，不預先填寫尚未發生的錯誤或成果。
 
