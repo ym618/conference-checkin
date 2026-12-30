@@ -51,8 +51,8 @@ CI 同時執行前端 production build。測試資料使用隨機識別碼，結
 ## 3. 測試操作方式
 
 ### 離線快取
-1. 使用 Chrome 開啟公開議程，等待資料載入完成。
-2. 開啟 DevTools → Network，勾選 Offline。
+1. 使用 Chrome 開啟公開議程，等待 Service Worker 安裝完成（DevTools → Application → Service Workers 可確認）。安裝時會預先快取公開議程。
+2. 開啟 DevTools → Network，勾選 Offline；不要勾選 Disable cache。
 3. 重新整理頁面。
 4. 確認仍可看到先前載入的議程，並出現離線／快取提示。
 5. 在 Network 取消 Offline，確認議程重新同步。
@@ -60,9 +60,9 @@ CI 同時執行前端 production build。測試資料使用隨機識別碼，結
 注意：離線資料是上次成功載入的快照，不包含斷網期間的新異動。登入、參加者查詢、現場報名、報到及 Admin 管理功能需要網路。
 
 ### Slow 4G
-1. 開啟 Chrome DevTools → Network。
-2. Throttling 選擇 Slow 4G。
-3. 勾選 Disable cache，重新載入公開議程。
+1. 開啟 Chrome DevTools → Application → Storage，清除網站資料並取消註冊 Service Worker，以測試首次載入。
+2. 開啟 Network，Throttling 選擇 Slow 4G，勾選 Disable cache。
+3. 重新載入公開議程，量測首次載入。
 4. 記錄主要內容出現時間，確認日期、時段及會議室篩選可操作。
 5. 觸發一筆場次異動，確認 SSE 恢復連線後畫面更新。
 
