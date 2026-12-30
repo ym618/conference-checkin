@@ -1,7 +1,7 @@
 # Technical Decisions
 
 > 狀態：實作基線（Implementation baseline）  
-> 更新日期：2026-12-28
+> 更新日期：2026-12-30
 > 本文件記錄已選定的技術、選擇理由、限制及驗證狀態。尚未完成驗證的項目不代表已達成。
 
 ## 1. 決策摘要
@@ -16,10 +16,10 @@
 | Build tool | Vite | 已使用 |
 | Database | Neon 託管 PostgreSQL | 已建立並成功連線 |
 | Database driver | `pg` | 已安裝並成功測試連線 |
-| Schema migration | 原生 SQL + Node.js runner | 已完成 001–004，並驗證重複執行 |
+| Schema migration | 原生 SQL + Node.js runner | 已完成 001–006；已驗證 migration runner 可略過已套用版本 |
 | API | REST | 參加者、報到、議程查詢及場次異動 API 已實作 |
 | Realtime | Server-Sent Events（SSE） | 已實作事件持久化、即時推送及斷線補送，已完成手動測試 |
-| Authentication | 尚未定案 | 目前 API 使用暫時性的 `staffUserId` 參數，尚未實作正式登入驗證 |
+| Authentication | express-session + PostgreSQL session store | 已實作登入、登出、目前使用者查詢及 API 角色檢查 |
 | Deployment | Render（候選） | 尚未定案及驗證 |
 
 ## 2. 開發環境
@@ -56,6 +56,9 @@
 
 | Method | Endpoint | 功能 |
 |---|---|---|
+| POST | `/api/auth/login` | 工作人員登入 |
+| POST | `/api/auth/logout` | 工作人員登出 |
+| GET | `/api/auth/me` | 取得目前登入者 |
 | GET | `/api/health` | 健康檢查 |
 | GET | `/api/attendees` | 搜尋參加者 |
 | GET | `/api/attendees/:ticketCode` | 查詢票券及報到狀態 |
@@ -66,13 +69,14 @@
 | POST | `/api/sessions` | 新增場次 |
 | PATCH | `/api/sessions/:id` | 修改場次 |
 | POST | `/api/sessions/:id/cancel` | 取消場次 |
+| POST | `/api/sessions/:id/restore` | 恢復已取消場次 |
 | GET | `/api/sessions/events` | SSE 即時事件串流 |
 
 注意事項：
 
 Node.js 仍受記憶體、檔案描述符、反向代理 timeout、部署平台限制及廣播效率影響。CPU 密集工作不應直接阻塞 event loop。
 
-目前尚未實作正式登入驗證。參加者報到、姓名修改及場次異動 API 暫時由 request body 傳入 `staffUserId`，僅供開發及測試使用。正式部署前必須加入登入驗證及權限機制，並由後端從已驗證的身分取得工作人員 ID，不可信任前端傳入的 ID。
+目前已實作 `express-session` 搭配 PostgreSQL session store；密碼以 bcryptjs 比對雜湊值，登入時重新產生 session ID。參加者、報到及場次管理 API 由後端 session 取得操作者身分，不接受 client 傳入 `staffUserId`。
 
 ## 4. Database：Neon PostgreSQL
 
@@ -104,7 +108,7 @@ Migration：
 
 - 已建立 `companies`、`staff_users`、`attendees`、`attendee_changes`、`check_ins`。
 - 已建立 `rooms`、`speakers`、`sessions`、`session_speakers`、`session_events`。
-- 已完成 migration 001–004，並驗證第一次執行成功、第二次執行略過已套用版本。
+- 已完成 migration 001–006；Migration 006 放寬 `session_events.event_type`，加入 `session.restored`。
 - 已於 Neon PostgreSQL 驗證資料表、索引、主鍵、外鍵及 CHECK constraints。
 - 場次異動事件使用 `session_events` 持久化，不依賴 Node.js process 記憶體保存事件歷程。
 
@@ -126,7 +130,7 @@ Migration：
 
 前端以手機優先設計。參加者議程需能在單手操作情境下快速瀏覽；工作人員報到介面需降低搜尋、確認及報到所需步驟。
 
-目前前端基礎環境已建立，Vite proxy 可連接 Backend；參加者議程、工作人員報到及 SSE EventSource 整合等業務介面尚未完成。
+目前已完成登入、參加者管理／報到、Admin 議程管理及參加者議程頁；`ScheduleView.vue` 已整合 EventSource，支援四種場次事件與更新通知。離線快取及完整弱網路處理尚未完成。
 
 ## 6. Repository 與部署架構
 
@@ -171,7 +175,7 @@ conference-checkin/
 
 - `id`：BIGINT identity，作為事件 ID 及重連游標。
 - `session_id`：對應場次。
-- `event_type`：事件類型，限制為 `session.created`、`session.updated`、`session.cancelled`。
+- `event_type`：事件類型，限制為 `session.created`、`session.updated`、`session.cancelled`、`session.restored`。
 - `payload`：JSONB，保存完整場次 snapshot。
 - `published_by`：發布異動的工作人員 ID。
 - `created_at`：事件建立時間。
@@ -239,7 +243,7 @@ SSE response headers：
 - 瀏覽器透過 EventSource 自動重連時，會提供上次收到的事件 ID，伺服器依此補送後續事件。
 - 事件資料保存在 PostgreSQL，因此 Node.js process 重啟後，仍可從資料庫讀取事件。
 
-目前尚未實作事件保留期限及歷史事件清除機制，也沒有額外的 snapshot/cursor 初始化 API。若未來需要限制歷史事件重播範圍，應設計明確的 snapshot 與游標同步流程，避免 client 無法取得完整狀態。
+目前尚未實作事件保留期限及歷史事件清除機制。議程 snapshot 與事件游標已由 `GET /api/sessions` 在同一 transaction 中使用共用 advisory lock 取得，前端以回傳的 `eventCursor` 作為 SSE `after` 游標；競爭條件測試仍待補。
 
 ### 7.5 必須注意
 
@@ -288,7 +292,7 @@ PORT=3000
 DATABASE_URL=postgresql://...
 ```
 
-若後續採用 session-based authentication，需再加入隨機且足夠長度的 session secret。
+Session-based authentication 使用 `SESSION_SECRET`，正式部署時需設定隨機且足夠長度的 secret。
 
 - 實際 `.env` 不可提交 Git。
 - Repository 提供 `.env.example`，只放變數名稱及假資料。
@@ -302,7 +306,7 @@ DATABASE_URL=postgresql://...
 | Windows 環境可建置 | 安裝依賴、啟動前後端及 production build | 前後端已初始化；完整 production build 驗證待補 |
 | Express API | 呼叫 `/api/health` | 已驗證 |
 | PostgreSQL 連線 | `npm run db:test` | 已驗證成功 |
-| Migration | `npm run db:migrate` 執行兩次 | 已驗證 001–004 第一次成功、第二次略過 |
+| Migration | `npm run db:migrate` 執行兩次 | 已驗證 001–006 已套用；重複執行會略過已套用版本 |
 | 參加者查詢 | 呼叫參加者搜尋及票券查詢 API | 已實作，已驗證 |
 | 更換實際出席者 | 呼叫姓名修改 API，檢查目前資料及異動紀錄 | 已實作，已驗證 |
 | 異動歷程查詢 | 測試有紀錄、無紀錄及不存在的票券 | 已實作，三種情境均已驗證 |
@@ -321,8 +325,8 @@ DATABASE_URL=postgresql://...
 | SSE 多 client | 多個瀏覽器同時接收異動 | 尚未測試 |
 | 伺服器重啟補送 | 重啟後依資料庫事件補送 | 設計支援，實際重啟測試待補 |
 | 弱網路 | Chrome DevTools Slow 4G 與離線情境 | 尚未測試 |
-| 前端 SSE 整合 | 使用 EventSource 接收及更新議程 | 尚未實作 |
-| 登入與正式權限 | 登入驗證、session/token 及後端權限檢查 | 尚未實作 |
+| 前端 SSE 整合 | 使用 EventSource 接收及更新議程 | 已實作；完整弱網路及多 client 驗收待補 |
+| 登入與正式權限 | Session-based 登入及後端角色檢查 | 已實作並手動驗證 |
 | DEMO 部署 | 驗證服務啟動、DB 連線、SSE 及環境變數 | 尚未部署／測試 |
 
 以上 SSE 測試為目前開發環境中的手動測試，不代表已完成自動化測試、多 client 壓力測試或完整弱網路測試。
