@@ -8,7 +8,8 @@ import {
 
 const timeZone = 'Asia/Taipei';
 
-const selectedDate = ref('all');
+const selectedDate = ref(null);
+const selectedTimeSlot = ref('all');
 const selectedRoomId = ref(null);
 
 const sessions = ref([]);
@@ -189,6 +190,7 @@ async function loadSessions() {
 }
 
 watch(selectedDate, () => {
+    selectedTimeSlot.value = 'all';
     selectedRoomId.value = null;
 });
 
@@ -201,16 +203,10 @@ const activityDates = computed(() => {
 const dateOptions = computed(() => {
     const labels = ['活動第一天', '活動第二天'];
 
-    return [
-        {
-            title: '全部日期',
-            value: 'all',
-        },
-        ...activityDates.value.slice(0, 2).map((date, index) => ({
+    return activityDates.value.slice(0, 2).map((date, index) => ({
             title: `${labels[index]}（${formatShortDate(date)}）`,
             value: date,
-        })),
-    ];
+        }));
 });
 
 const dateColorMap = computed(() => {
@@ -222,8 +218,20 @@ const dateColorMap = computed(() => {
     );
 });
 
+const timeSlotOptions = [
+    { title: '全部時段', value: 'all' },
+    { title: '08:00–08:50', value: '08:00' },
+    { title: '09:00–09:50', value: '09:00' },
+    { title: '10:10–11:00', value: '10:10' },
+    { title: '11:10–12:00', value: '11:10' },
+    { title: '14:00–14:50', value: '14:00' },
+    { title: '15:00–15:50', value: '15:00' },
+    { title: '16:10–17:00', value: '16:10' },
+    { title: '17:10–18:00', value: '17:10' },
+];
+
 const dateFilteredSessions = computed(() => {
-    if (selectedDate.value === 'all') {
+    if (!selectedDate.value) {
         return sessions.value;
     }
 
@@ -255,10 +263,16 @@ const roomOptions = computed(() => {
 
 const filteredSessions = computed(() => {
     return dateFilteredSessions.value.filter((session) => {
-        return (
+        const matchesTimeSlot = (
+            selectedTimeSlot.value === 'all'
+            || formatTime(session.starts_at) === selectedTimeSlot.value
+        );
+        const matchesRoom = (
             selectedRoomId.value === null
             || String(session.room?.id) === String(selectedRoomId.value)
         );
+
+        return matchesTimeSlot && matchesRoom;
     });
 });
 
@@ -374,7 +388,21 @@ onUnmounted(() => {
                     v-model="selectedDate"
                     :items="dateOptions"
                     label="選擇日期"
+                    placeholder="請先選擇日期"
                     prepend-inner-icon="mdi-calendar"
+                    variant="outlined"
+                    density="comfortable"
+                    hide-details
+                />
+            </v-col>
+
+            <v-col cols="12" sm="6">
+                <v-select
+                    v-model="selectedTimeSlot"
+                    :items="timeSlotOptions"
+                    :disabled="!selectedDate"
+                    label="選擇時段"
+                    prepend-inner-icon="mdi-clock-outline"
                     variant="outlined"
                     density="comfortable"
                     hide-details
@@ -519,13 +547,17 @@ onUnmounted(() => {
                                         </span>
 
                                         <span
-                                            v-if="speaker.title || speaker.company"
+                                            v-if="speaker.title"
+                                            class="text-medium-emphasis d-none d-sm-inline"
+                                        >
+                                            · {{ speaker.title }}
+                                        </span>
+
+                                        <span
+                                            v-if="speaker.company"
                                             class="text-medium-emphasis"
                                         >
-                                            ·
-                                            {{ [speaker.title, speaker.company]
-                                                .filter(Boolean)
-                                                .join(' / ') }}
+                                            · {{ speaker.company }}
                                         </span>
                                     </div>
                                 </div>
@@ -551,7 +583,7 @@ onUnmounted(() => {
         <v-snackbar
             v-model="snackbar"
             :color="snackbarColor"
-            :timeout="3500"
+            :timeout="10000"
             location="bottom end"
         >
             {{ snackbarMessage }}

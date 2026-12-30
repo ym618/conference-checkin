@@ -29,7 +29,7 @@ async function handleLogout() {
         >
             <v-container class="d-flex align-center py-0">
                 <v-app-bar-title class="font-weight-bold">
-                    Conference Check-in
+                    大橡研討會
                 </v-app-bar-title>
 
                 <template v-if="authState.user">
