@@ -206,6 +206,8 @@ PostgreSQL identity ID 的產生順序不必然等於 transaction commit 順序�
 
 因此，所有場次發布交易在更新資料及新增事件前先取得相同的 transaction-level advisory lock，並持有至 transaction 結束，使發布交易依序完成，避免事件 ID 順序與提交順序不一致。
 
+`GET /api/sessions` 取得議程快照時也使用相同的 transaction-level advisory lock，並在同一 transaction 內讀取 snapshot 與 `MAX(session_events.id)` 作為 `eventCursor`。前端以此 cursor 建立 SSE 連線，避免快照與事件串流銜接時遺漏事件。此競爭條件仍需補上專項測試。
+
 ### 7.3 SSE 連線與事件推送
 
 目前 endpoint：
