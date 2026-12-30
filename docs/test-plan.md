@@ -18,8 +18,8 @@ TEST_DATABASE_URL="postgresql://..." npm test
 | EVT-01 | Admin 建立場次，資料及 session.created 事件一併保存 | CI 通過 |
 | EVT-02 | Admin 修改場次，資料及 session.updated 事件正確保存 | CI 通過 |
 | CHK-01 | 同一票券同時送出兩個報到請求，只建立一筆紀錄 | CI 通過 |
-| CHK-02 | 8 張不同票券同時報到，8 個請求均成功 | 新增測試，待 CI |
-| SSE-01 | 使用舊 Last-Event-ID 重新連線，可補送已提交的報到事件 | 新增測試，待 CI |
+| CHK-02 | 8 張不同票券同時報到，8 個請求均成功 | CI #98 通過 |
+| SSE-01 | 使用舊 Last-Event-ID 重新連線，可補送已提交的報到事件 | CI #98 通過 |
 | ATT-01 | 現場報名沿用既有公司、建立唯一票券，且不自動報到 | CI 通過 |
 
 CI 同時執行前端 production build。測試資料使用隨機識別碼，結束後清除。
@@ -72,6 +72,6 @@ CI 同時執行前端 production build。測試資料使用隨機識別碼，結
 ## 4. 已知限制
 
 - Excel 批次匯入、Email QR Code 及 Web Push 不在本次範圍。
-- 目前已通過的同票券併發測試證明資料庫唯一性；8 張不同票券同時報到的新增測試仍需 CI 結果確認。
+- CI #98 已通過同票券併發、8 張不同票券同時報到及報到 SSE 事件補送測試。
 - 3 秒是單次報到流程目標，尚無正式量測數據。
 - Render Free 適合 DEMO，不提供正式活動 SLA。
