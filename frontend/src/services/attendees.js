@@ -97,6 +97,18 @@ export function searchAttendees({
     return request(`${API_BASE_URL}/attendees?${params}`);
 }
 
+// Create an on-site registration.
+export function createOnSiteAttendee({ companyName, name, phone = '' }) {
+    return request(`${API_BASE_URL}/attendees/on-site`, {
+        method: 'POST',
+        body: JSON.stringify({
+            companyName,
+            name,
+            phone,
+        }),
+    });
+}
+
 // Get attendee details by ticket code.
 export function getAttendee(ticketCode) {
     return request(
