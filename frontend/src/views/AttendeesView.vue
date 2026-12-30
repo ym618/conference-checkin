@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { qrcode } from 'qrcode-generator';
 import QrScanner from 'qr-scanner';
 import { useDisplay } from 'vuetify';
@@ -410,6 +410,49 @@ async function performCheckIn() {
         checkInLoading.value = false;
     }
 }
+
+
+// Keep every staff screen in sync with committed check-ins.
+let checkInEventSource = null;
+
+async function refreshCheckInState(ticketCode = '') {
+    await refreshSearchResults();
+
+    if (
+        ticketCode
+        && detailDialog.value
+        && selectedTicketCode.value === ticketCode
+    ) {
+        await loadAttendee(ticketCode);
+    }
+}
+
+onMounted(() => {
+    checkInEventSource = new EventSource('/api/check-ins/events');
+
+    checkInEventSource.addEventListener('check-in', async (event) => {
+        try {
+            const data = JSON.parse(event.data);
+
+            await refreshCheckInState(data.ticketCode);
+        } catch (error) {
+            console.error('Failed to process check-in event:', error);
+        }
+    });
+
+    // Reconcile the current screen after initial connection or reconnection.
+    checkInEventSource.addEventListener('open', () => {
+        refreshCheckInState(selectedTicketCode.value).catch((error) => {
+            console.error('Failed to refresh after check-in stream opened:', error);
+        });
+    });
+});
+
+onUnmounted(() => {
+    checkInEventSource?.close();
+    checkInEventSource = null;
+});
+
 </script>
 
 <template>
