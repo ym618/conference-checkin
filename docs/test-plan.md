@@ -31,14 +31,14 @@
 | EVT-10 | 收到重複事件 | 前端依事件 ID 去重，不重複套用 | 待前端實作 |
 | EVT-11 | 更新場次成功但事件寫入失敗 | 整個 transaction rollback，不留下只有狀態更新而沒有事件的結果 | 待驗證 |
 | EVT-12 | 事件已 commit 但推送連線中斷 | 資料仍保存在資料庫，重連後可補送 | 已手動驗證 |
-| EVT-13 | 取得議程快照期間發布新事件 | 快照及事件游標必須一致，不能漏掉快照取得期間發生的異動 | 尚未解決，待設計及驗證 |
+| EVT-13 | 取得議程快照期間發布新事件 | 透過共用 advisory lock 取得議程快照及 eventCursor，SSE 從該游標之後補送 | 已實作；競爭條件測試待補 |
 
 補充：
 
 - EVT-08 已驗證使用 `Last-Event-ID` 重新連線後可以收到斷線期間新增的一筆事件；多筆連續事件的補送順序及完整性尚未驗證。
 - EVT-09 已驗證不合法的 `Last-Event-ID` 回傳 HTTP 400 `INVALID_LAST_EVENT_ID`；尚未實作事件保留期限及過期游標處理。
 - EVT-12 已透過先斷線、發布新場次、再以舊事件 ID 重新連線的方式，確認事件可從 PostgreSQL 補送。
-- EVT-13 是目前已知未解決的設計問題。現有 `GET /api/sessions` 與 `GET /api/sessions/events` 沒有共同的快照事件游標銜接機制。正式整合前端前，必須設計具一致性保證的 snapshot + event cursor。
+- EVT-13 已有實作：`GET /api/sessions` 在 transaction 中取得與場次發布交易共用的 advisory lock，讀取議程 snapshot 及 `MAX(session_events.id)` 作為 `eventCursor`；前端再以 `GET /api/sessions/events?after=<eventCursor>` 建立 SSE 連線。仍需補上快照期間發布事件的競爭條件測試。
 
 ## 2.1 固定議程時段與場次恢復
 
@@ -109,7 +109,7 @@ ATT-01、ATT-02 已透過實際 API 操作及資料庫查詢驗證，包含原�
 | NET-06 | SSE 連線閒置 | heartbeat 可維持連線，或斷線後能正常重連 | 已手動驗證 heartbeat |
 | NET-07 | Backend 重啟 | 已 commit 的事件仍可由資料庫補送 | 待驗證 |
 | NET-08 | SSE 收到事件順序不連續 | 前端停止套用不完整狀態並重新取得完整議程 | 待前端實作 |
-| NET-09 | 議程快照與 SSE 連線之間發布新事件 | 確保快照與事件串流銜接正確，不遺漏新事件 | 尚未解決，待設計及驗證 |
+| NET-09 | 議程快照與 SSE 連線之間發布新事件 | 使用 snapshot eventCursor 建立 SSE 連線，補送快照之後的事件 | 已實作；競爭條件測試待補 |
 
 目前 SSE 後端及議程頁已完成部分手動測試：
 
@@ -156,7 +156,7 @@ ATT-01、ATT-02 已透過實際 API 操作及資料庫查詢驗證，包含原�
 | SSE Last-Event-ID 補送 | 已手動驗證 | 可依事件游標補送新事件 |
 | SSE 無效游標 | 已手動驗證 | 不合法游標回傳 400 |
 | SSE 斷線補送 | 已手動驗證 | 斷線期間新增事件後可重新補送 |
-| SSE 與議程快照一致性 | 尚未解決 | `GET /api/sessions` 與 SSE 建立連線仍缺少原子化快照游標銜接 |
+| SSE 與議程快照一致性 | 已實作；競爭條件測試待補 | 同一 transaction 取得 snapshot 與 eventCursor，前端以 `after` 游標建立 SSE |
 | 報到併發測試 | 尚未執行 | 尚未實際同時送出請求 |
 | Backend 重啟後 SSE 補送 | 尚未執行 | 尚未實際重啟測試 |
 | 自動化測試 | 尚未建立 | 目前以手動 API 及資料庫檢查為主 |
