@@ -167,9 +167,9 @@
 | `status` | VARCHAR(20) | NOT NULL, CHECK | `scheduled` 或 `cancelled` |
 | `updated_at` | TIMESTAMPTZ | NOT NULL, DEFAULT NOW() | 更新時間 |
 
-活動時間以明確時區儲存，前端顯示使用台灣時間。
+活動時間以明確時區儲存，前端顯示使用台灣時間。API 目前限制活動日期為 2026/12/28、2026/12/29，並限制為每日八個固定時段；此規則由後端驗證，不是資料庫 CHECK constraint。
 
-場次更新時由 API 明確設定 `updated_at`，不依賴資料庫自動更新。
+場次更新時由 API 明確設定 `updated_at`，不依賴資料庫自動更新。場次取消後可由 Admin 恢復，狀態由 `cancelled` 改回 `scheduled`，並寫入 `session.restored` 事件。
 
 ### 3.9 session_speakers
 
@@ -286,6 +286,8 @@ SELECT pg_advisory_xact_lock(20261228, 1);
 
 場次資料更新與事件寫入必須在同一筆 transaction 中完成，避免資料已更新但事件沒有寫入，或事件已寫入但資料更新失敗。
 
+議程快照查詢也會取得相同的 advisory lock，並在同一 transaction 中讀取場次 snapshot 及 `MAX(session_events.id)` 作為 `eventCursor`。前端使用該 cursor 呼叫 SSE endpoint 的 `after` query parameter；這可銜接快照查詢期間及 SSE 連線建立前後的場次事件。快照與事件游標競爭條件仍應補上專項測試。
+
 ## 6. Migration 管理
 
 Migration 使用原生 SQL，不使用 ORM。
@@ -299,7 +301,9 @@ backend/
 │       ├── 001_create_companies_and_staff_users.sql
 │       ├── 002_create_attendees_and_check_ins.sql
 │       ├── 003_create_conference_schedule.sql
-│       └── 004_create_session_events.sql
+│       ├── 004_create_session_events.sql
+│       ├── 005_create_sessions.sql
+│       └── 006_allow_session_restored_event.sql
 └── src/
     ├── db.js
     └── migrate.js
