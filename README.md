@@ -311,8 +311,8 @@ AI 使用及人工審查紀錄見 [`docs/ai-collaboration.md`](docs/ai-collabora
 2. 建立或選擇 PostgreSQL 資料庫（目前程式使用 PostgreSQL；Render Web Service 的 DATABASE_URL 必須指向可連線的資料庫）。
 3. 在 Web Service 環境變數設定 DATABASE_URL；SESSION_SECRET 由 Blueprint 產生，不要提交或公開。
 4. 部署完成後，確認 https://<你的服務網址>/api/health 回傳 status: ok。
-5. 透過 Render Shell 執行 migration（若尚未執行）：npm run db:migrate --prefix backend。
-6. 建立管理員帳號：npm run staff:create --prefix backend，依互動提示輸入帳號、密碼及角色。
+5. Blueprint 的 start command 會先執行 migration runner，再啟動 API；runner 會略過已套用的 migration。
+6. 在 Render Shell 建立管理員帳號：npm run staff:create --prefix backend，依互動提示輸入帳號、密碼及角色。
 7. 以實際服務網址測試公開議程、工作人員登入、場次管理及報到，再將網址填入第 12 節。
 
 目前 Blueprint 使用 Render Free plan，適合短期展示及面試 DEMO；免費服務可能因閒置休眠，不應直接視為可承載正式 2,000 人活動的 production SLA。正式活動需另行評估常駐方案、資料庫容量、備援、連線數及負載。
