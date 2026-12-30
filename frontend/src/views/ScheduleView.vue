@@ -452,7 +452,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <v-container class="py-6 py-sm-8">
+    <v-container class="py-6 py-sm-8" max-width="1440">
         <div class="mb-6">
             <h1 class="text-h4 font-weight-bold">
                 Conference Schedule
@@ -500,7 +500,7 @@ onUnmounted(() => {
         </div>
 
         <v-row class="mb-4" align="center">
-            <v-col cols="12" sm="6">
+            <v-col cols="12" sm="6" md="4">
                 <v-select
                     v-model="selectedDate"
                     :items="dateOptions"
@@ -513,7 +513,7 @@ onUnmounted(() => {
                 />
             </v-col>
 
-            <v-col cols="12" sm="6">
+            <v-col cols="12" sm="6" md="4">
                 <v-select
                     v-model="selectedTimeSlot"
                     :items="timeSlotOptions"
@@ -526,7 +526,7 @@ onUnmounted(() => {
                 />
             </v-col>
 
-            <v-col cols="12" sm="6">
+            <v-col cols="12" sm="6" md="4">
                 <v-select
                     v-model="selectedRoomId"
                     :items="roomOptions"
@@ -594,6 +594,8 @@ onUnmounted(() => {
                 v-for="session in filteredSessions"
                 :key="session.id"
                 cols="12"
+                sm="6"
+                xl="4"
             >
                 <v-card
                     :id="`session-card-${session.id}`"
