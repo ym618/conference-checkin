@@ -321,7 +321,7 @@ backend/
 | 002 | `attendees`、`attendee_changes`、`check_ins` | 已完成並驗證 |
 | 003 | `rooms`、`speakers`、`sessions`、`session_speakers` | 已完成並驗證 |
 | 004 | `session_events` | 已完成並驗證 |
-| 005 | `sessions` | 已完成並驗證 |
+| 005 | `session`（PostgreSQL session store） | 已完成並驗證 |
 | 006 | 允許 `session.restored` event type | 已完成並驗證 |
 
 ## 7. 索引與約束原則
