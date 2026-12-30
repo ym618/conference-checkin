@@ -1,5 +1,6 @@
 <script setup>
 import { ref } from 'vue';
+import { useDisplay } from 'vuetify';
 
 import {
     searchAttendees,
@@ -10,6 +11,8 @@ import {
 } from '../services/attendees';
 
 // Search and pagination
+const { xs } = useDisplay();
+
 const keyword = ref('');
 const status = ref('all');
 const searchResults = ref([]);
@@ -448,12 +451,12 @@ async function performCheckIn() {
         <!-- Pagination -->
         <div
             v-if="!searchLoading && pagination.totalPages > 1"
-            class="d-flex justify-center mt-6"
+            class="pagination-container d-flex justify-center mt-6"
         >
             <v-pagination
                 :model-value="currentPage"
                 :length="pagination.totalPages"
-                :total-visible="5"
+                :total-visible="xs ? 3 : 5"
                 rounded="circle"
                 @update:model-value="changePage"
             />
@@ -589,6 +592,19 @@ async function performCheckIn() {
                         確認報到
                     </v-btn>
                 </template>
+
+<style scoped>
+.pagination-container {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.pagination-container :deep(.v-pagination) {
+    min-width: 0;
+    max-width: 100%;
+}
+</style>
             </v-card-actions>
         </v-card>
     </v-dialog>
