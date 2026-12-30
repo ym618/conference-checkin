@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue';
-import qrcode from 'qrcode-generator';
+import { qrcode } from 'qrcode-generator';
 import QrScanner from 'qr-scanner';
 import { useDisplay } from 'vuetify';
 
@@ -48,7 +48,13 @@ const attendeeQrCode = computed(() => {
     qr.addData(ticketCode);
     qr.make();
 
-    return qr.createDataURL(6, 12);
+    const svg = qr.createSvgTag({
+        cellSize: 6,
+        margin: 12,
+        scalable: true,
+    });
+
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 });
 
 // Name change
@@ -803,7 +809,7 @@ async function performCheckIn() {
 
                         <v-btn
                             :href="attendeeQrCode"
-                            :download="`${selectedAttendee.ticket_code}.png`"
+                            :download="`${selectedAttendee.ticket_code}.svg`"
                             prepend-icon="mdi-download"
                             variant="outlined"
                             color="primary"
