@@ -76,12 +76,24 @@ function applySessionEvent(event) {
             'session.created': '議程已新增',
             'session.updated': '議程已更新',
             'session.cancelled': '場次已取消',
+            'session.restored': '場次已恢復',
         };
 
         const eventMessage = eventMessages[event.type];
 
         if (eventMessage) {
-            showSnackbar(eventMessage);
+            const dateText = new Intl.DateTimeFormat('zh-TW', {
+                timeZone,
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+            }).format(new Date(session.starts_at));
+            const timeText = `${formatTime(session.starts_at)}–${formatTime(session.ends_at)}`;
+            const roomName = session.room?.name || '未指定會議室';
+
+            showSnackbar(
+                `${eventMessage}：${session.title}｜${dateText} ${timeText}｜${roomName}`
+            );
         }
 
         const sessionId = String(session.id);
@@ -116,6 +128,7 @@ function connectEventSource(cursor) {
         'session.created',
         'session.updated',
         'session.cancelled',
+        'session.restored',
     ];
 
     for (const eventType of eventTypes) {

@@ -118,6 +118,52 @@ function isValidDate(value) {
     );
 }
 
+function isValidConferenceSlot(startsAt, endsAt) {
+    const allowedDates = ['2026-12-28', '2026-12-29'];
+    const allowedSlots = [
+        ['08:00', '08:50'],
+        ['09:00', '09:50'],
+        ['10:10', '11:00'],
+        ['11:10', '12:00'],
+        ['14:00', '14:50'],
+        ['15:00', '15:50'],
+        ['16:10', '17:00'],
+        ['17:10', '18:00'],
+    ];
+
+    function getTaipeiParts(value) {
+        const parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Taipei',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            hourCycle: 'h23',
+        }).formatToParts(new Date(value));
+
+        return Object.fromEntries(
+            parts.map(({ type, value }) => [type, value])
+        );
+    }
+
+    const start = getTaipeiParts(startsAt);
+    const end = getTaipeiParts(endsAt);
+    const startDate = `${start.year}-${start.month}-${start.day}`;
+    const endDate = `${end.year}-${end.month}-${end.day}`;
+
+    if (!allowedDates.includes(startDate) || startDate !== endDate) {
+        return false;
+    }
+
+    const startTime = `${start.hour}:${start.minute}`;
+    const endTime = `${end.hour}:${end.minute}`;
+
+    return allowedSlots.some(([allowedStart, allowedEnd]) => {
+        return startTime === allowedStart && endTime === allowedEnd;
+    });
+}
+
 // Create a conference session and publish a persistent event.
 router.post('/', requireAuth, requireRole('admin'), async (req, res) => {
     const {
@@ -182,6 +228,13 @@ router.post('/', requireAuth, requireRole('admin'), async (req, res) => {
         return res.status(400).json({
             error: 'INVALID_SESSION_TIME',
             message: 'startsAt must be earlier than endsAt',
+        });
+    }
+
+    if (!isValidConferenceSlot(startsAt, endsAt)) {
+        return res.status(400).json({
+            error: 'INVALID_CONFERENCE_SLOT',
+            message: 'Session date and time must match one of the eight conference slots on December 28 or 29, 2026 (Asia/Taipei)',
         });
     }
 
@@ -585,6 +638,15 @@ router.patch('/:id', requireAuth, requireRole('admin'), async (req, res) => {
             });
         }
 
+        if (!isValidConferenceSlot(finalStartsAt, finalEndsAt)) {
+            await client.query('ROLLBACK');
+
+            return res.status(400).json({
+                error: 'INVALID_CONFERENCE_SLOT',
+                message: 'Session date and time must match one of the eight conference slots on December 28 or 29, 2026 (Asia/Taipei)',
+            });
+        }
+
         // Verify that the new room exists.
         if ('roomId' in body) {
             const roomResult = await client.query(
@@ -888,6 +950,138 @@ router.post('/:id/cancel', requireAuth, requireRole('admin'), async (req, res) =
             event: {
                 id: eventResult.rows[0].id,
                 type: 'session.cancelled',
+                createdAt: eventResult.rows[0].created_at,
+            },
+        });
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
+});
+
+// Restore a cancelled conference session and publish a persistent event.
+router.post('/:id/restore', requireAuth, requireRole('admin'), async (req, res) => {
+    const sessionId = Number(req.params.id);
+
+    if (
+        !/^[1-9]\d*$/.test(req.params.id)
+        || !Number.isSafeInteger(sessionId)
+    ) {
+        return res.status(400).json({
+            error: 'INVALID_SESSION_ID',
+            message: 'A valid session ID is required',
+        });
+    }
+
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock(20261228, 1)');
+
+        const currentResult = await client.query(
+            `
+            SELECT id, status, starts_at, ends_at
+            FROM sessions
+            WHERE id = $1
+            FOR UPDATE
+            `,
+            [sessionId]
+        );
+
+        if (currentResult.rowCount === 0) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({
+                error: 'SESSION_NOT_FOUND',
+                message: 'Session not found',
+            });
+        }
+
+        const currentSession = currentResult.rows[0];
+
+        if (currentSession.status !== 'cancelled') {
+            await client.query('ROLLBACK');
+            return res.status(409).json({
+                error: 'SESSION_NOT_CANCELLED',
+                message: 'Only a cancelled session can be restored',
+            });
+        }
+
+        if (!isValidConferenceSlot(currentSession.starts_at, currentSession.ends_at)) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({
+                error: 'INVALID_CONFERENCE_SLOT',
+                message: 'The cancelled session does not match a valid conference slot',
+            });
+        }
+
+        await client.query(
+            `
+            UPDATE sessions
+            SET status = 'scheduled', updated_at = NOW()
+            WHERE id = $1
+            `,
+            [sessionId]
+        );
+
+        const snapshotResult = await client.query(
+            `
+            SELECT
+                s.id,
+                s.title,
+                s.description,
+                s.room_id,
+                s.starts_at,
+                s.ends_at,
+                s.status,
+                s.updated_at,
+                jsonb_build_object('id', r.id, 'name', r.name) AS room,
+                COALESCE(
+                    (
+                        SELECT jsonb_agg(
+                            jsonb_build_object(
+                                'id', sp.id,
+                                'name', sp.name,
+                                'title', sp.title,
+                                'company', sp.company
+                            )
+                            ORDER BY sp.name, sp.id
+                        )
+                        FROM session_speakers ss
+                        JOIN speakers sp ON sp.id = ss.speaker_id
+                        WHERE ss.session_id = s.id
+                    ),
+                    '[]'::jsonb
+                ) AS speakers
+            FROM sessions s
+            JOIN rooms r ON r.id = s.room_id
+            WHERE s.id = $1
+            `,
+            [sessionId]
+        );
+
+        const session = snapshotResult.rows[0];
+        const eventResult = await client.query(
+            `
+            INSERT INTO session_events (
+                session_id, event_type, payload, published_by
+            )
+            VALUES ($1, 'session.restored', $2::jsonb, $3)
+            RETURNING id, created_at
+            `,
+            [sessionId, JSON.stringify(session), req.user.id]
+        );
+
+        await client.query('COMMIT');
+
+        res.json({
+            message: 'Session restored successfully',
+            data: session,
+            event: {
+                id: eventResult.rows[0].id,
+                type: 'session.restored',
                 createdAt: eventResult.rows[0].created_at,
             },
         });

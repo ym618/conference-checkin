@@ -8,6 +8,7 @@ import {
     createSession,
     getRooms,
     getSpeakers,
+    restoreSession,
     updateSession,
 } from '../services/adminSessions';
 
@@ -28,10 +29,26 @@ const form = ref({
     title: '',
     description: '',
     roomId: null,
-    startsAt: '',
-    endsAt: '',
+    date: '2026-12-28',
+    timeSlot: '08:00-08:50',
     speakerIds: [],
 });
+
+const dateOptions = [
+    { title: '2026/12/28（第一天）', value: '2026-12-28' },
+    { title: '2026/12/29（第二天）', value: '2026-12-29' },
+];
+
+const timeSlotOptions = [
+    { title: '08:00–08:50', value: '08:00-08:50', startsAt: '08:00', endsAt: '08:50' },
+    { title: '09:00–09:50', value: '09:00-09:50', startsAt: '09:00', endsAt: '09:50' },
+    { title: '10:10–11:00', value: '10:10-11:00', startsAt: '10:10', endsAt: '11:00' },
+    { title: '11:10–12:00', value: '11:10-12:00', startsAt: '11:10', endsAt: '12:00' },
+    { title: '14:00–14:50', value: '14:00-14:50', startsAt: '14:00', endsAt: '14:50' },
+    { title: '15:00–15:50', value: '15:00-15:50', startsAt: '15:00', endsAt: '15:50' },
+    { title: '16:10–17:00', value: '16:10-17:00', startsAt: '16:10', endsAt: '17:00' },
+    { title: '17:10–18:00', value: '17:10-18:00', startsAt: '17:10', endsAt: '18:00' },
+];
 
 const snackbar = ref(false);
 const snackbarMessage = ref('');
@@ -69,7 +86,7 @@ function showSnackbar(message, color = 'success') {
     snackbar.value = true;
 }
 
-function getTaipeiDateTimeInput(value) {
+function getTaipeiParts(value) {
     const parts = new Intl.DateTimeFormat('en-CA', {
         timeZone,
         year: 'numeric',
@@ -80,28 +97,28 @@ function getTaipeiDateTimeInput(value) {
         hourCycle: 'h23',
     }).formatToParts(new Date(value));
 
-    const values = Object.fromEntries(
+    return Object.fromEntries(
         parts.map(({ type, value }) => [type, value])
-    );
-
-    return (
-        `${values.year}-${values.month}-${values.day}`
-        + `T${values.hour}:${values.minute}`
     );
 }
 
-function toApiDateTime(value) {
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) {
-        throw new Error('請輸入有效的場次日期與時間。');
-    }
+function getSessionDate(value) {
+    const parts = getTaipeiParts(value);
+    return `${parts.year}-${parts.month}-${parts.day}`;
+}
 
-    const date = new Date(`${value}:00+08:00`);
+function getSessionTimeSlot(session) {
+    const start = getTaipeiParts(session.starts_at);
+    const end = getTaipeiParts(session.ends_at);
+    const value = `${start.hour}:${start.minute}-${end.hour}:${end.minute}`;
 
-    if (Number.isNaN(date.getTime())) {
-        throw new Error('請輸入有效的場次日期與時間。');
-    }
+    return timeSlotOptions.some((slot) => slot.value === value)
+        ? value
+        : '';
+}
 
-    return `${value}:00+08:00`;
+function toApiDateTime(date, time) {
+    return `${date}T${time}:00+08:00`;
 }
 
 function formatDateTime(value) {
@@ -121,8 +138,8 @@ function resetForm() {
         title: '',
         description: '',
         roomId: rooms.value[0]?.id ?? null,
-        startsAt: '',
-        endsAt: '',
+        date: '2026-12-28',
+        timeSlot: '08:00-08:50',
         speakerIds: [],
     };
 
@@ -145,8 +162,8 @@ function openEditDialog(session) {
         title: session.title,
         description: session.description || '',
         roomId: String(session.room_id),
-        startsAt: getTaipeiDateTimeInput(session.starts_at),
-        endsAt: getTaipeiDateTimeInput(session.ends_at),
+        date: getSessionDate(session.starts_at),
+        timeSlot: getSessionTimeSlot(session),
         speakerIds: (session.speakers || []).map(
             (speaker) => String(speaker.id)
         ),
@@ -168,16 +185,19 @@ function validateForm() {
         throw new Error('請選擇會議室。');
     }
 
-    if (!form.value.startsAt || !form.value.endsAt) {
-        throw new Error('請輸入場次開始與結束時間。');
+    const selectedSlot = timeSlotOptions.find(
+        (slot) => slot.value === form.value.timeSlot
+    );
+
+    if (
+        !dateOptions.some((option) => option.value === form.value.date)
+        || !selectedSlot
+    ) {
+        throw new Error('請選擇有效的活動日期與時段；原場次時間不符合固定時段時，請重新選擇。');
     }
 
-    const startsAt = toApiDateTime(form.value.startsAt);
-    const endsAt = toApiDateTime(form.value.endsAt);
-
-    if (Date.parse(startsAt) >= Date.parse(endsAt)) {
-        throw new Error('場次結束時間必須晚於開始時間。');
-    }
+    const startsAt = toApiDateTime(form.value.date, selectedSlot.startsAt);
+    const endsAt = toApiDateTime(form.value.date, selectedSlot.endsAt);
 
     return {
         title: form.value.title.trim(),
@@ -232,6 +252,23 @@ async function handleCancel(session) {
 
         showSnackbar('場次已取消。');
 
+        await loadSessions();
+    } catch (error) {
+        showSnackbar(error.message, 'error');
+    }
+}
+
+async function handleRestore(session) {
+    if (
+        session.status !== 'cancelled'
+        || !window.confirm(`確定要恢復場次「${session.title}」嗎？`)
+    ) {
+        return;
+    }
+
+    try {
+        await restoreSession(session.id);
+        showSnackbar('場次已恢復。');
         await loadSessions();
     } catch (error) {
         showSnackbar(error.message, 'error');
@@ -430,10 +467,20 @@ onMounted(initialize);
                             </v-btn>
 
                             <v-btn
+                                v-if="session.status === 'cancelled'"
+                                variant="tonal"
+                                color="success"
+                                prepend-icon="mdi-restore"
+                                @click="handleRestore(session)"
+                            >
+                                恢復場次
+                            </v-btn>
+
+                            <v-btn
+                                v-else
                                 variant="tonal"
                                 color="error"
                                 prepend-icon="mdi-cancel"
-                                :disabled="session.status === 'cancelled'"
                                 @click="handleCancel(session)"
                             >
                                 取消場次
@@ -490,20 +537,20 @@ onMounted(initialize);
 
                         <v-row>
                             <v-col cols="12" sm="6">
-                                <v-text-field
-                                    v-model="form.startsAt"
-                                    label="開始時間（台灣時間）"
-                                    type="datetime-local"
+                                <v-select
+                                    v-model="form.date"
+                                    :items="dateOptions"
+                                    label="活動日期"
                                     variant="outlined"
                                     required
                                 />
                             </v-col>
 
                             <v-col cols="12" sm="6">
-                                <v-text-field
-                                    v-model="form.endsAt"
-                                    label="結束時間（台灣時間）"
-                                    type="datetime-local"
+                                <v-select
+                                    v-model="form.timeSlot"
+                                    :items="timeSlotOptions"
+                                    label="活動時段"
                                     variant="outlined"
                                     required
                                 />
