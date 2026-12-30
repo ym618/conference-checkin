@@ -1,5 +1,6 @@
 <script setup>
-import { nextTick, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
+import qrcode from 'qrcode-generator';
 import QrScanner from 'qr-scanner';
 import { useDisplay } from 'vuetify';
 
@@ -34,6 +35,21 @@ const detailDialog = ref(false);
 const detailLoading = ref(false);
 const selectedAttendee = ref(null);
 const selectedTicketCode = ref('');
+
+// Generate a QR image containing the ticket code for sharing or printing.
+const attendeeQrCode = computed(() => {
+    const ticketCode = selectedAttendee.value?.ticket_code;
+
+    if (!ticketCode) {
+        return '';
+    }
+
+    const qr = qrcode(0, 'M');
+    qr.addData(ticketCode);
+    qr.make();
+
+    return qr.createDataURL(6, 12);
+});
 
 // Name change
 const nameDialog = ref(false);
@@ -775,6 +791,34 @@ async function performCheckIn() {
                     <v-divider class="my-4" />
 
                     <div class="text-subtitle-1 font-weight-bold mb-3">
+                        參加者 QR Code
+                    </div>
+
+                    <div class="d-flex flex-column align-center ga-2 mb-4">
+                        <img
+                            :src="attendeeQrCode"
+                            :alt="`票券 ${selectedAttendee.ticket_code} QR Code`"
+                            class="attendee-qr-code"
+                        />
+
+                        <v-btn
+                            :href="attendeeQrCode"
+                            :download="`${selectedAttendee.ticket_code}.png`"
+                            prepend-icon="mdi-download"
+                            variant="outlined"
+                            color="primary"
+                        >
+                            下載 QR Code
+                        </v-btn>
+
+                        <div class="text-caption text-medium-emphasis text-center">
+                            QR Code 僅包含票券編號；掃描後仍須由櫃台確認票券資料並執行報到。
+                        </div>
+                    </div>
+
+                    <v-divider class="my-4" />
+
+                    <div class="text-subtitle-1 font-weight-bold mb-3">
                         報到狀態
                     </div>
 
@@ -861,6 +905,13 @@ async function performCheckIn() {
     width: 100%;
     height: 100%;
     object-fit: cover;
+}
+
+.attendee-qr-code {
+    display: block;
+    width: min(240px, 100%);
+    height: auto;
+    image-rendering: pixelated;
 }
 </style>
 
