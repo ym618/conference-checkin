@@ -51,6 +51,14 @@ async function handleLogout() {
                     參加者管理
                 </v-btn>
 
+                <v-btn
+                    v-if="authState.user.role === 'admin'"
+                    to="/admin/sessions"
+                    variant="text"
+                >
+                    議程管理
+                </v-btn>
+
                 <v-spacer />
 
                 <div class="text-body-2 text-medium-emphasis mr-3 d-none d-sm-block">

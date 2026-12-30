@@ -10,6 +10,8 @@ const authRouter = require('./routes/auth');
 const attendeesRouter = require('./routes/attendees');
 const checkInsRouter = require('./routes/checkIns');
 const sessionsRouter = require('./routes/sessions');
+const roomsRouter = require('./routes/rooms');
+const speakersRouter = require('./routes/speakers');
 
 if (!process.env.SESSION_SECRET) {
     throw new Error('SESSION_SECRET is not configured');
@@ -55,6 +57,8 @@ app.use('/api/auth', authRouter);
 app.use('/api/attendees', attendeesRouter);
 app.use('/api/check-ins', checkInsRouter);
 app.use('/api/sessions', sessionsRouter);
+app.use('/api/rooms', roomsRouter);
+app.use('/api/speakers', speakersRouter);
 
 // Handle requests that do not match any route.
 app.use((req, res) => {

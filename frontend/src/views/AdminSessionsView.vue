@@ -1,0 +1,581 @@
+<script setup>
+import { computed, onMounted, ref } from 'vue';
+
+import { getSessions } from '../services/sessions';
+
+import {
+    cancelSession,
+    createSession,
+    getRooms,
+    getSpeakers,
+    updateSession,
+} from '../services/adminSessions';
+
+const timeZone = 'Asia/Taipei';
+
+const sessions = ref([]);
+const rooms = ref([]);
+const speakers = ref([]);
+
+const loading = ref(false);
+const saving = ref(false);
+const errorMessage = ref('');
+
+const dialog = ref(false);
+const editingSessionId = ref(null);
+
+const form = ref({
+    title: '',
+    description: '',
+    roomId: null,
+    startsAt: '',
+    endsAt: '',
+    speakerIds: [],
+});
+
+const snackbar = ref(false);
+const snackbarMessage = ref('');
+const snackbarColor = ref('success');
+
+const isEditing = computed(() => editingSessionId.value !== null);
+
+const sortedSessions = computed(() => {
+    return [...sessions.value].sort((a, b) => {
+        return new Date(a.starts_at) - new Date(b.starts_at);
+    });
+});
+
+const roomOptions = computed(() => {
+    return rooms.value.map((room) => ({
+        title: room.name,
+        value: room.id,
+    }));
+});
+
+const speakerOptions = computed(() => {
+    return speakers.value.map((speaker) => ({
+        title: [
+            speaker.name,
+            speaker.title,
+            speaker.company,
+        ].filter(Boolean).join(' · '),
+        value: speaker.id,
+    }));
+});
+
+function showSnackbar(message, color = 'success') {
+    snackbarMessage.value = message;
+    snackbarColor.value = color;
+    snackbar.value = true;
+}
+
+function getTaipeiDateTimeInput(value) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+    }).formatToParts(new Date(value));
+
+    const values = Object.fromEntries(
+        parts.map(({ type, value }) => [type, value])
+    );
+
+    return (
+        `${values.year}-${values.month}-${values.day}`
+        + `T${values.hour}:${values.minute}`
+    );
+}
+
+function toApiDateTime(value) {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) {
+        throw new Error('請輸入有效的場次日期與時間。');
+    }
+
+    const date = new Date(`${value}:00+08:00`);
+
+    if (Number.isNaN(date.getTime())) {
+        throw new Error('請輸入有效的場次日期與時間。');
+    }
+
+    return `${value}:00+08:00`;
+}
+
+function formatDateTime(value) {
+    return new Intl.DateTimeFormat('zh-TW', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+    }).format(new Date(value));
+}
+
+function resetForm() {
+    form.value = {
+        title: '',
+        description: '',
+        roomId: rooms.value[0]?.id ?? null,
+        startsAt: '',
+        endsAt: '',
+        speakerIds: [],
+    };
+
+    editingSessionId.value = null;
+}
+
+function openCreateDialog() {
+    resetForm();
+    dialog.value = true;
+}
+
+function openEditDialog(session) {
+    if (session.status === 'cancelled') {
+        return;
+    }
+
+    editingSessionId.value = String(session.id);
+
+    form.value = {
+        title: session.title,
+        description: session.description || '',
+        roomId: String(session.room_id),
+        startsAt: getTaipeiDateTimeInput(session.starts_at),
+        endsAt: getTaipeiDateTimeInput(session.ends_at),
+        speakerIds: (session.speakers || []).map(
+            (speaker) => String(speaker.id)
+        ),
+    };
+
+    dialog.value = true;
+}
+
+function validateForm() {
+    if (!form.value.title.trim()) {
+        throw new Error('請輸入場次名稱。');
+    }
+
+    if (form.value.title.trim().length > 200) {
+        throw new Error('場次名稱不可超過 200 個字元。');
+    }
+
+    if (!form.value.roomId) {
+        throw new Error('請選擇會議室。');
+    }
+
+    if (!form.value.startsAt || !form.value.endsAt) {
+        throw new Error('請輸入場次開始與結束時間。');
+    }
+
+    const startsAt = toApiDateTime(form.value.startsAt);
+    const endsAt = toApiDateTime(form.value.endsAt);
+
+    if (Date.parse(startsAt) >= Date.parse(endsAt)) {
+        throw new Error('場次結束時間必須晚於開始時間。');
+    }
+
+    return {
+        title: form.value.title.trim(),
+        description: form.value.description.trim() || null,
+        roomId: form.value.roomId,
+        startsAt,
+        endsAt,
+        speakerIds: form.value.speakerIds,
+    };
+}
+
+async function submitForm() {
+    if (saving.value) {
+        return;
+    }
+
+    saving.value = true;
+
+    try {
+        const payload = validateForm();
+
+        if (isEditing.value) {
+            await updateSession(editingSessionId.value, payload);
+            showSnackbar('場次已更新。');
+        } else {
+            await createSession(payload);
+            showSnackbar('場次已新增。');
+        }
+
+        dialog.value = false;
+
+        await loadSessions();
+    } catch (error) {
+        showSnackbar(error.message, 'error');
+    } finally {
+        saving.value = false;
+    }
+}
+
+async function handleCancel(session) {
+    if (
+        session.status === 'cancelled'
+        || !window.confirm(
+            `確定要取消場次「${session.title}」嗎？`
+        )
+    ) {
+        return;
+    }
+
+    try {
+        await cancelSession(session.id);
+
+        showSnackbar('場次已取消。');
+
+        await loadSessions();
+    } catch (error) {
+        showSnackbar(error.message, 'error');
+    }
+}
+
+async function loadSessions() {
+    loading.value = true;
+    errorMessage.value = '';
+
+    try {
+        const result = await getSessions();
+
+        sessions.value = result.data;
+    } catch (error) {
+        errorMessage.value = error.message;
+        showSnackbar(`無法取得議程資料：${error.message}`, 'error');
+    } finally {
+        loading.value = false;
+    }
+}
+
+async function initialize() {
+    loading.value = true;
+    errorMessage.value = '';
+
+    try {
+        const [roomData, speakerData, sessionData] = await Promise.all([
+            getRooms(),
+            getSpeakers(),
+            getSessions(),
+        ]);
+
+        rooms.value = roomData;
+        speakers.value = speakerData;
+        sessions.value = sessionData.data;
+    } catch (error) {
+        errorMessage.value = error.message;
+        showSnackbar(`無法載入管理資料：${error.message}`, 'error');
+    } finally {
+        loading.value = false;
+    }
+}
+
+onMounted(initialize);
+</script>
+
+<template>
+    <v-container class="py-6 py-sm-8">
+        <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-6">
+            <div>
+                <h1 class="text-h4 font-weight-bold">
+                    議程管理
+                </h1>
+
+                <p class="text-body-2 text-medium-emphasis mt-2">
+                    新增、修改及取消研討會場次
+                </p>
+            </div>
+
+            <v-btn
+                color="primary"
+                prepend-icon="mdi-plus"
+                :disabled="rooms.length === 0"
+                @click="openCreateDialog"
+            >
+                新增場次
+            </v-btn>
+        </div>
+
+        <v-alert
+            v-if="rooms.length === 0 && !loading && !errorMessage"
+            type="warning"
+            variant="tonal"
+            class="mb-4"
+        >
+            目前沒有可用的會議室，無法新增場次。
+        </v-alert>
+
+        <v-alert
+            v-if="errorMessage"
+            type="error"
+            variant="tonal"
+            class="mb-4"
+        >
+            {{ errorMessage }}
+
+            <template #append>
+                <v-btn
+                    variant="text"
+                    color="error"
+                    @click="initialize"
+                >
+                    重試
+                </v-btn>
+            </template>
+        </v-alert>
+
+        <div
+            v-if="loading"
+            class="d-flex justify-center py-12"
+        >
+            <v-progress-circular
+                indeterminate
+                color="primary"
+            />
+        </div>
+
+        <v-alert
+            v-else-if="!errorMessage && sessions.length === 0"
+            type="info"
+            variant="tonal"
+        >
+            目前沒有任何場次。
+        </v-alert>
+
+        <v-row v-else-if="!errorMessage">
+            <v-col
+                v-for="session in sortedSessions"
+                :key="session.id"
+                cols="12"
+            >
+                <v-card
+                    variant="outlined"
+                    rounded="lg"
+                    :class="{
+                        'session-cancelled': session.status === 'cancelled',
+                    }"
+                >
+                    <v-card-text>
+                        <div class="d-flex flex-wrap align-center ga-2 mb-3">
+                            <div class="text-subtitle-2 font-weight-medium">
+                                {{ formatDateTime(session.starts_at) }}
+                                –
+                                {{ formatDateTime(session.ends_at) }}
+                            </div>
+
+                            <v-spacer />
+
+                            <v-chip
+                                :color="
+                                    session.status === 'cancelled'
+                                        ? 'error'
+                                        : 'success'
+                                "
+                                size="small"
+                                variant="tonal"
+                            >
+                                {{ session.status === 'cancelled' ? '已取消' : '正常' }}
+                            </v-chip>
+                        </div>
+
+                        <div class="text-h6 font-weight-bold mb-2">
+                            {{ session.title }}
+                        </div>
+
+                        <p
+                            v-if="session.description"
+                            class="text-body-2 text-medium-emphasis mb-3"
+                        >
+                            {{ session.description }}
+                        </p>
+
+                        <div class="text-body-2 mb-2">
+                            <v-icon
+                                icon="mdi-map-marker"
+                                size="small"
+                                class="mr-1"
+                            />
+
+                            {{ session.room?.name || '未指定會議室' }}
+                        </div>
+
+                        <div
+                            v-if="session.speakers?.length"
+                            class="text-body-2 text-medium-emphasis"
+                        >
+                            <v-icon
+                                icon="mdi-account-group"
+                                size="small"
+                                class="mr-1"
+                            />
+
+                            {{ session.speakers.map((speaker) => speaker.name).join('、') }}
+                        </div>
+
+                        <div class="d-flex justify-end ga-2 mt-4">
+                            <v-btn
+                                variant="tonal"
+                                color="primary"
+                                prepend-icon="mdi-pencil"
+                                :disabled="session.status === 'cancelled'"
+                                @click="openEditDialog(session)"
+                            >
+                                編輯
+                            </v-btn>
+
+                            <v-btn
+                                variant="tonal"
+                                color="error"
+                                prepend-icon="mdi-cancel"
+                                :disabled="session.status === 'cancelled'"
+                                @click="handleCancel(session)"
+                            >
+                                取消場次
+                            </v-btn>
+                        </div>
+                    </v-card-text>
+                </v-card>
+            </v-col>
+        </v-row>
+
+        <v-dialog
+            v-model="dialog"
+            max-width="700"
+            persistent
+            scrollable
+        >
+            <v-card>
+                <v-card-title class="text-h6 font-weight-bold pa-5">
+                    {{ isEditing ? '編輯場次' : '新增場次' }}
+                </v-card-title>
+
+                <v-divider />
+
+                <v-card-text class="pa-5">
+                    <v-form @submit.prevent="submitForm">
+                        <v-text-field
+                            v-model="form.title"
+                            label="場次名稱"
+                            maxlength="200"
+                            counter
+                            variant="outlined"
+                            class="mb-2"
+                            required
+                        />
+
+                        <v-textarea
+                            v-model="form.description"
+                            label="場次說明"
+                            rows="3"
+                            auto-grow
+                            variant="outlined"
+                            class="mb-2"
+                        />
+
+                        <v-select
+                            v-model="form.roomId"
+                            :items="roomOptions"
+                            label="會議室"
+                            variant="outlined"
+                            class="mb-2"
+                            :disabled="rooms.length === 0"
+                            required
+                        />
+
+                        <v-row>
+                            <v-col cols="12" sm="6">
+                                <v-text-field
+                                    v-model="form.startsAt"
+                                    label="開始時間（台灣時間）"
+                                    type="datetime-local"
+                                    variant="outlined"
+                                    required
+                                />
+                            </v-col>
+
+                            <v-col cols="12" sm="6">
+                                <v-text-field
+                                    v-model="form.endsAt"
+                                    label="結束時間（台灣時間）"
+                                    type="datetime-local"
+                                    variant="outlined"
+                                    required
+                                />
+                            </v-col>
+                        </v-row>
+
+                        <v-select
+                            v-model="form.speakerIds"
+                            :items="speakerOptions"
+                            label="講師"
+                            multiple
+                            chips
+                            closable-chips
+                            variant="outlined"
+                            :hint="
+                                speakers.length === 0
+                                    ? '目前沒有可選擇的講師'
+                                    : '可選擇多位講師'
+                            "
+                            persistent-hint
+                        />
+                    </v-form>
+                </v-card-text>
+
+                <v-divider />
+
+                <v-card-actions class="pa-4">
+                    <v-spacer />
+
+                    <v-btn
+                        variant="text"
+                        :disabled="saving"
+                        @click="dialog = false"
+                    >
+                        取消
+                    </v-btn>
+
+                    <v-btn
+                        color="primary"
+                        variant="flat"
+                        :loading="saving"
+                        :disabled="rooms.length === 0"
+                        @click="submitForm"
+                    >
+                        {{ isEditing ? '儲存修改' : '新增場次' }}
+                    </v-btn>
+                </v-card-actions>
+            </v-card>
+        </v-dialog>
+
+        <v-snackbar
+            v-model="snackbar"
+            :color="snackbarColor"
+            :timeout="3500"
+            location="bottom end"
+        >
+            {{ snackbarMessage }}
+
+            <template #actions>
+                <v-btn
+                    variant="text"
+                    @click="snackbar = false"
+                >
+                    關閉
+                </v-btn>
+            </template>
+        </v-snackbar>
+    </v-container>
+</template>
+
+<style scoped>
+.session-cancelled {
+    opacity: 0.65;
+}
+</style>

@@ -1,10 +1,10 @@
 import { createRouter, createWebHistory } from 'vue-router';
-
 import { initializeAuth, authState } from '../stores/auth';
 
 import LoginView from '../views/LoginView.vue';
 import ScheduleView from '../views/ScheduleView.vue';
 import AttendeesView from '../views/AttendeesView.vue';
+import AdminSessionsView from '../views/AdminSessionsView.vue';
 
 const router = createRouter({
     history: createWebHistory(),
@@ -32,6 +32,15 @@ const router = createRouter({
             meta: {
                 requiresAuth: true,
                 roles: ['admin', 'staff'],
+            },
+        },
+        {
+            path: '/admin/sessions',
+            name: 'admin-sessions',
+            component: AdminSessionsView,
+            meta: {
+                requiresAuth: true,
+                roles: ['admin'],
             },
         },
     ],
