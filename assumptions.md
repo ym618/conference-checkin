@@ -82,4 +82,4 @@
 | 2026-12-27 | A-12 | 角色統一為 `admin`、`staff` | 與 `staff_users.role` migration 一致 |
 | 2026-12-28 | A-09 | 更新 SSE 實作狀態，補上事件持久化、推送及斷線補送的驗證結果 | 場次異動 API、SSE 及 `session_events` 已完成初步實作 |
 | 2026-12-28 | A-10 | 明確標示離線議程快取尚未實作 | 避免將規劃中的弱網路功能誤列為已完成 |
-| 2026-12-28 | A-12 | 補充工作人員登入驗證尚未實作 | 目前 API 由已驗證的 session 取得工作人員 ID，不再信任 request body 的 `staffUserId` |
+| 2026-12-28 | A-12 | 更新工作人員登入驗證狀態 | 已實作 session-based authentication；操作者 ID 由已驗證的 session 取得，不再信任 request body 的 `staffUserId` |
