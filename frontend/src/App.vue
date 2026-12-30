@@ -24,7 +24,6 @@ async function handleLogout() {
 <template>
     <v-app>
         <v-app-bar
-            v-if="authState.user"
             color="surface"
             elevation="1"
         >
@@ -33,53 +32,67 @@ async function handleLogout() {
                     Conference Check-in
                 </v-app-bar-title>
 
-                <v-btn
-                    to="/"
-                    variant="text"
-                >
-                    議程
-                </v-btn>
+                <template v-if="authState.user">
+                    <v-btn
+                        to="/"
+                        variant="text"
+                    >
+                        議程
+                    </v-btn>
 
-                <v-btn
-                    v-if="
-                        authState.user.role === 'admin'
-                        || authState.user.role === 'staff'
-                    "
-                    to="/staff/attendees"
-                    variant="text"
-                >
-                    參加者管理
-                </v-btn>
+                    <v-btn
+                        v-if="
+                            authState.user.role === 'admin'
+                            || authState.user.role === 'staff'
+                        "
+                        to="/staff/attendees"
+                        variant="text"
+                    >
+                        參加者管理
+                    </v-btn>
 
-                <v-btn
-                    v-if="authState.user.role === 'admin'"
-                    to="/admin/sessions"
-                    variant="text"
-                >
-                    議程管理
-                </v-btn>
+                    <v-btn
+                        v-if="authState.user.role === 'admin'"
+                        to="/admin/sessions"
+                        variant="text"
+                    >
+                        議程管理
+                    </v-btn>
 
-                <v-spacer />
+                    <v-spacer />
 
-                <div class="text-body-2 text-medium-emphasis mr-3 d-none d-sm-block">
-                    {{ authState.user.username }}
-                </div>
+                    <div class="text-body-2 text-medium-emphasis mr-3 d-none d-sm-block">
+                        {{ authState.user.username }}
+                    </div>
 
-                <v-chip
-                    size="small"
-                    color="primary"
-                    variant="tonal"
-                    class="mr-2"
-                >
-                    {{ authState.user.role === 'admin' ? 'Admin' : 'Staff' }}
-                </v-chip>
+                    <v-chip
+                        size="small"
+                        color="primary"
+                        variant="tonal"
+                        class="mr-2"
+                    >
+                        {{ authState.user.role === 'admin' ? 'Admin' : 'Staff' }}
+                    </v-chip>
 
-                <v-btn
-                    icon="mdi-logout"
-                    variant="text"
-                    aria-label="登出"
-                    @click="handleLogout"
-                />
+                    <v-btn
+                        icon="mdi-logout"
+                        variant="text"
+                        aria-label="登出"
+                        @click="handleLogout"
+                    />
+                </template>
+
+                <template v-else>
+                    <v-spacer />
+
+                    <v-btn
+                        to="/login"
+                        color="primary"
+                        variant="text"
+                    >
+                        工作人員登入
+                    </v-btn>
+                </template>
             </v-container>
         </v-app-bar>
 
