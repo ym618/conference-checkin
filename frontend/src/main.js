@@ -13,3 +13,12 @@ createApp(App)
     .use(vuetify)
     .use(router)
     .mount('#app');
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/service-worker.js')
+            .catch((error) => {
+                console.error('Service worker registration failed:', error);
+            });
+    });
+}
