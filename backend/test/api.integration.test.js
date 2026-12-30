@@ -307,7 +307,7 @@ test('API integration: session publishing and concurrent check-in', {
         assert.equal(streamResponse.status, 200);
         assert.match(
             streamResponse.headers.get('content-type'),
-            /text\\/event-stream/
+            /text\/event-stream/
         );
 
         const reader = streamResponse.body.getReader();
