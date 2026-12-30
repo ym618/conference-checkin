@@ -43,7 +43,7 @@
 | 2026-12-26 | 使用 Neon PostgreSQL 及 `pg` | 不需本機安裝資料庫，開發及 DEMO 可共用 PostgreSQL | 已成功連線並執行 migration |
 | 2026-12-26 | 不使用 ORM，採原生 SQL migration | 降低初期設定成本，並讓 schema 變更可追蹤 | Migration 001～006 已執行及檢查 |
 | 2026-12-26 | 使用 SSE 傳送場次異動 | 需求主要是伺服器單向推送，發布操作可走 HTTP API | SSE 連線、事件推送、heartbeat 及斷線補送已手動驗證 |
-| 2026-12-26 | 報到唯一性由資料庫保證 | 8 個櫃台可能同時處理同一票券，前端防連點不足 | `UNIQUE(attendee_id)` 已建立；真正併發測試待完成 |
+| 2026-12-26 | 報到唯一性由資料庫保證 | 8 個櫃台可能同時處理同一票券，前端防連點不足 | `UNIQUE(attendee_id)` 已建立；同票券併發 API 測試由 CI #11 通過，8 櫃台負載仍待測 |
 | 2026-12-27 | 使用 `attendees` 表代表報名名額及票券，不另建 `registrations` | 簡化名額、票券及實際出席者之間的關係 | Migration 002 已建立並驗證 |
 | 2026-12-27 | 工作人員角色統一為 `admin`、`staff` | 與 `staff_users` 資料表設計一致，避免不同文件使用不同角色名稱 | `staff_users` migration 已建立 CHECK constraint |
 | 2026-12-27 | 以 `attendee_changes` 獨立記錄實際出席者姓名變更 | 保留原始報名姓名及後續更名紀錄，避免只覆蓋原始資料 | 已實作姓名更換 API，並透過資料庫查詢確認異動紀錄 |
@@ -57,11 +57,11 @@
 
 ## 5. 尚待處理的限制
 
-- Session-based 工作人員登入及 API 角色檢查已實作；正式部署的安全設定與驗收仍待完成。
+- Session-based 工作人員登入及 API 角色檢查已實作；系統已部署至 Render，仍需完成正式環境安全設定檢視及完整驗收。
 - 前端主要業務頁面及 EventSource 整合已實作；離線快取、弱網路及多 client 完整驗收仍待完成。
 - 議程 snapshot 與 SSE eventCursor 已透過共用 advisory lock 實作銜接；競爭條件測試仍待補。
-- 報到及其他交易流程尚未完成真正的併發測試。
-- 自動化測試、併發報到、效能、多 client、Backend 重啟測試及正式部署尚未完成。
+- 同一票券的真正併發報到 API 測試已由 CI #11 通過；其他交易流程及 8 個櫃台負載仍待驗收。
+- 後端自動化整合測試及同票券併發報到已由 CI #11 通過，Render 展示服務亦已部署；8 櫃台負載、效能、多 client、Backend 重啟及弱網路驗收仍待完成。
 
 ## 6. 最終回顧（完成作業後填寫）
 
@@ -80,4 +80,4 @@
 - AI 協助調整 Express 啟動方式，使測試可匯入 app，並讓正式部署可由同一個服務提供 Vite build 產物。
 - AI 協助新增 GitHub Actions PostgreSQL 測試服務及 Render Blueprint。
 - AI 協助新增議程最後成功同步時間顯示，以及需求探索摘要文件。
-- 人工仍需審查程式碼、確認 CI 結果、完成實際部署與弱網路驗收；尚未通過的檢查不得標示為已通過。
+- 人工已確認 GitHub Actions CI #11 通過、Render 展示服務上線、`/api/health` 正常及 40 場正式議程可顯示；弱網路、8 櫃台負載、SSE 多 client 與 Backend 重啟驗收仍待完成。尚未通過的檢查不得標示為已通過。
