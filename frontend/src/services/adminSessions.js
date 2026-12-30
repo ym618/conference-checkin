@@ -124,3 +124,12 @@ export async function cancelSession(sessionId) {
         }
     );
 }
+
+export async function restoreSession(sessionId) {
+    return request(
+        `${API_BASE_URL}/sessions/${encodeURIComponent(sessionId)}/restore`,
+        {
+            method: 'POST',
+        }
+    );
+}
