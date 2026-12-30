@@ -20,7 +20,7 @@
 | API | REST | 參加者、報到、議程查詢及場次異動 API 已實作 |
 | Realtime | Server-Sent Events（SSE） | 已實作事件持久化、即時推送及斷線補送，已完成手動測試 |
 | Authentication | express-session + PostgreSQL session store | 已實作登入、登出、目前使用者查詢及 API 角色檢查 |
-| Deployment | Render（候選） | 尚未定案及驗證 |
+| Deployment | Render Web Service（Free plan） | 已部署並連接既有 Neon PostgreSQL；health check 及公開議程已由使用者確認 |
 
 ## 2. 開發環境
 
@@ -154,12 +154,12 @@ conference-checkin/
 - Express 提供 API 與 SSE endpoint。
 - Vite proxy 將 `/api` 請求轉送至 `http://localhost:3000`，避免開發時額外處理 CORS。
 
-部署方向（尚未定案）：
+部署方式（已採用）：
 
 - 執行 Vue production build。
 - 評估由 Express 提供 `frontend/dist` 靜態檔案及 `/api` API、SSE endpoint。
 - Express 與 PostgreSQL 透過環境變數連線。
-- Render 為候選平台；部署前需確認免費服務休眠、SSE 長連線、啟動時間、暫存檔案及環境變數限制。
+- 已採用 Render Free Web Service，展示網址為 `https://conference-checkin-iyfg.onrender.com`，並連接既有 Neon PostgreSQL。Free plan 可能因閒置休眠；正式活動仍需評估常駐方案、容量及備援。Render 環境中的 SSE 長連線與重連行為仍待驗收。
 
 目前以單一 Node.js instance 為實作基線。SSE 連線集合及 polling 機制存在於 Node.js process 內，因此尚不支援多 instance 間的即時事件廣播。
 
@@ -284,7 +284,7 @@ RETURNING id, attendee_id, checked_in_at, checked_in_by;
 - 不同票券可以同時報到，不應使用會造成不必要全表阻塞的鎖定方式。
 - 若報到流程需寫入其他稽核資料，應在同一 transaction 完成。
 
-目前已實作 transaction、工作人員存在性檢查、票券存在性檢查及重複報到處理。首次報到與重複報到已手動驗證；真正的併發請求測試尚未完成。
+目前已實作 transaction、工作人員存在性檢查、票券存在性檢查及重複報到處理。首次報到與重複報到已手動驗證；同一票券真正併發 API 測試已由 CI #11 通過，8 個櫃台同時作業的負載測試仍待完成。
 
 ## 9. 環境變數與機密
 
@@ -295,7 +295,7 @@ PORT=3000
 DATABASE_URL=postgresql://...
 ```
 
-Session-based authentication 使用 `SESSION_SECRET`，正式部署時需設定隨機且足夠長度的 secret。
+Session-based authentication 使用 `SESSION_SECRET`；Render 部署透過環境變數提供該 secret，不將機密提交至 Repository。後續仍需定期檢視部署環境的安全設定。
 
 - 實際 `.env` 不可提交 Git。
 - Repository 提供 `.env.example`，只放變數名稱及假資料。
@@ -306,14 +306,14 @@ Session-based authentication 使用 `SESSION_SECRET`，正式部署時需設定�
 
 | 項目 | 驗證方式 | 目前狀態 |
 |---|---|---|
-| Windows 環境可建置 | 安裝依賴、啟動前後端及 production build | 前後端已初始化；完整 production build 驗證待補 |
+| Windows 環境可建置 | 安裝依賴、啟動前後端及 production build | 前後端已初始化；GitHub Actions CI #11 的前端 production build 已通過 |
 | Express API | 呼叫 `/api/health` | 已驗證 |
 | PostgreSQL 連線 | `npm run db:test` | 已驗證成功 |
 | Migration | `npm run db:migrate` 執行兩次 | 已驗證 001–006 已套用；重複執行會略過已套用版本 |
 | 參加者查詢 | 呼叫參加者搜尋及票券查詢 API | 已實作，已驗證 |
 | 更換實際出席者 | 呼叫姓名修改 API，檢查目前資料及異動紀錄 | 已實作，已驗證 |
 | 異動歷程查詢 | 測試有紀錄、無紀錄及不存在的票券 | 已實作，三種情境均已驗證 |
-| 報到不重複 | 同一票券重複及併發請求 | 已實作；首次及重複報到已驗證，併發請求測試待補 |
+| 報到不重複 | 同一票券重複及併發請求 | 首次／重複報到已手動驗證；同票券併發 API 測試由 CI #11 通過；8 櫃台負載仍待測 |
 | 議程查詢 API | 測試日期、房間及跨午夜場次篩選 | 已實作，已驗證 |
 | 場次新增 API | 測試新增場次、資料驗證及權限 | 已實作，已驗證 |
 | 場次修改 API | 測試修改欄位、講者關聯及權限 | 已實作，已驗證 |
@@ -330,7 +330,7 @@ Session-based authentication 使用 `SESSION_SECRET`，正式部署時需設定�
 | 弱網路 | Chrome DevTools Slow 4G 與離線情境 | 尚未測試 |
 | 前端 SSE 整合 | 使用 EventSource 接收及更新議程 | 已實作；完整弱網路及多 client 驗收待補 |
 | 登入與正式權限 | Session-based 登入及後端角色檢查 | 已實作並手動驗證 |
-| DEMO 部署 | 驗證服務啟動、DB 連線、SSE 及環境變數 | 尚未部署／測試 |
+| DEMO 部署 | 驗證服務啟動、DB 連線、SSE 及環境變數 | 已部署；health check、公開議程及 40 場正式資料已確認；Render SSE 長連線及重連仍待測 |
 
 以上 SSE 測試為目前開發環境中的手動測試，不代表已完成自動化測試、多 client 壓力測試或完整弱網路測試。
 
