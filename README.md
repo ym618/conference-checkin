@@ -294,7 +294,16 @@ conference-checkin/
 
 ## 12. 作業資訊（完成後補齊）
 
-- 實際投入時間：`[完成後填寫]`
+- 實際投入時間：約 20 小時 40 分鐘（依 GitHub commit 與開發討論紀錄估算，非精確計時）。
+- 每日投入時間估算：
+  | 日期 | 估算時間 |
+  |---|---:|
+  | 2026/12/26 | 約 2 小時 40 分鐘 |
+  | 2026/12/27 | 約 5 小時 |
+  | 2026/12/28 | 約 5 小時 |
+  | 2026/12/29 | 約 4 小時 |
+  | 2026/12/30 | 約 4 小時 |
+  | **合計** | **約 20 小時 40 分鐘** |
 - 可操作網址：`https://conference-checkin-iyfg.onrender.com`
 - 部署平台：Render Web Service（Free plan），資料庫使用既有 Neon PostgreSQL
 - GitHub Repository：`https://github.com/ym618/conference-checkin`
