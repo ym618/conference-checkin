@@ -41,11 +41,12 @@ flowchart LR
 3. 初次連線使用快照回傳的 `eventCursor` 作為 `after`；瀏覽器自動重連時使用 `Last-Event-ID`。
 4. 後端維持 SSE 連線，並定期檢查資料庫是否有新事件。
 
-尚未實作：
+仍待補強及驗證：
 
-- 前端 `EventSource` 連線及事件處理。
-- 議程快照與 SSE 連線游標的一致性銜接。
-- 透過單一 API 同時取得議程快照及其對應事件游標。
+- 快照與 SSE eventCursor 銜接的競爭條件測試。
+- 多 client、Backend 重啟及弱網路情境的完整驗收。
+
+目前 `GET /api/sessions` 在同一 transaction 內取得共用 advisory lock、議程 snapshot 及 `MAX(session_events.id)`；前端以回傳的 `eventCursor` 建立 SSE 連線。
 
 ### 2.3 異動發布
 
@@ -73,7 +74,7 @@ flowchart LR
 SELECT pg_advisory_xact_lock(20261228, 1);
 ```
 
-所有場次新增、修改及取消交易均使用同一把 lock，並持有至 transaction 結束。
+所有場次新增、修改、取消及恢復交易均使用同一把 lock，並持有至 transaction 結束。議程快照查詢也使用同一把 lock，在同一 transaction 內讀取場次資料及事件最大 ID，確保兩者對應。
 
 ### 2.4 斷線補送
 
@@ -90,7 +91,7 @@ SELECT pg_advisory_xact_lock(20261228, 1);
 
 目前尚未實作：
 
-- 前端依事件 ID 去重及套用事件。
+- 前端依事件 ID 去重及套用事件的額外防護。
 - 事件游標失效時重新取得完整議程快照的流程。
 - 事件保留期限及過期游標處理策略。
 
@@ -156,9 +157,7 @@ Migration 001～006 已完成，主要資料表、索引、約束及 `session.re
 - `admin`：具有 `staff` 的全部權限，另可發布場次異動及查閱異動歷程。
 - 所有權限都必須在 API 端驗證。
 
-目前已建立 `staff_users` 及角色欄位，場次異動 API 已實作 `admin` 權限檢查。
-
-正式登入及身分驗證尚未實作。目前部分 API 暫時由 request body 傳入 `staffUserId`，僅供開發及測試使用，不能視為正式的身分驗證機制。正式部署前必須加入登入驗證，並由後端從已驗證的使用者身分取得工作人員 ID，不可信任 client 傳入的 ID。
+目前已建立 `staff_users` 及角色欄位，並實作 Session-based 登入、登出、目前使用者查詢及 API 角色檢查。場次新增、修改、取消及恢復僅允許 `admin`；參加者及報到操作要求登入。
 
 ### 3.4 場次事件
 
@@ -169,13 +168,13 @@ Migration 001～006 已完成，主要資料表、索引、約束及 `session.re
 - `payload` 使用 JSONB，保存異動後的完整場次 snapshot。
 - `session_id` 及 `published_by` 分別參照場次及發布者。
 - 事件資料與場次更新在同一個 transaction 中完成。
-- 場次異動交易使用共同 advisory lock，避免事件 ID 順序與 transaction commit 順序不一致。
+- 場次新增、修改、取消及恢復交易使用共同 advisory lock，避免事件 ID 順序與 transaction commit 順序不一致；議程 snapshot 也使用同一把 lock 取得對應 eventCursor。
 
 目前已完成事件建立、持久化、SSE 推送及單筆斷線補送的手動測試；多事件補送及快照游標競爭條件仍需補測。
 
 ## 4. API 規劃與實作狀態
 
-以下列出目前已實作的 API，以及尚未完成的規劃。正式登入後，工作人員 API 的身分識別及路徑仍可能調整。
+以下列出目前已實作的 API，以及尚未完成的規劃。工作人員 API 使用 session-based authentication。
 
 ### 4.1 公開議程及 SSE
 
@@ -185,9 +184,9 @@ Migration 001～006 已完成，主要資料表、索引、約束及 `session.re
 | GET | `/api/sessions/events` | 已實作 | SSE 即時異動串流，支援 `Last-Event-ID` |
 | GET | `/api/sessions/:id` | 尚未實作 | 取得單一場次資料（若頁面需要） |
 
-`GET /api/sessions` 回傳場次、會議室及講者資料，日期篩選使用 `Asia/Taipei` 當地日期。
+`GET /api/sessions` 回傳場次、會議室、講者資料及 `eventCursor`，日期篩選使用 `Asia/Taipei` 當地日期。取得 snapshot 與 cursor 時使用共用 advisory lock 及同一 transaction。
 
-`GET /api/sessions/events` 使用 `Last-Event-ID` 作為補送游標；初次連線沒有 header 時，從 ID `0` 開始重播事件。
+`GET /api/sessions/events` 使用 `Last-Event-ID` 或初次連線的 `after` query parameter 作為補送游標；`Last-Event-ID` 優先。若兩者皆未提供，從 ID `0` 開始重播事件。
 
 ### 4.2 工作人員登入
 
@@ -217,7 +216,7 @@ Migration 001～006 已完成，主要資料表、索引、約束及 `session.re
 |---|---|---|---|
 | POST | `/api/attendees` | `staff`、`admin` | 建立現場報名名額及票券資料 |
 
-目前已實作的參加者及報到 API 尚未接上正式登入驗證；正式權限控制應在登入機制完成後整合。
+參加者查詢、姓名更換及報到 API 均要求登入，操作者身分由後端 session 取得。
 
 ### 4.4 場次異動（僅 admin）
 
