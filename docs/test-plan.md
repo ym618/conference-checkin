@@ -142,7 +142,7 @@ ATT-01、ATT-02 已透過實際 API 操作及資料庫查詢驗證，包含原�
 | Express health endpoint | 已手動驗證 | `/api/health` 可回應 |
 | PostgreSQL connection | 已手動驗證 | `npm run db:test` 成功 |
 | Migration 001～004 首次執行 | 已手動驗證 | 四份基礎 migration 均成功執行 |
-| Migration 005、006 | 已手動確認 | 場次資料表及 `session.restored` event type migration 已套用 |
+| Migration 005、006 | 已手動確認 | PostgreSQL session store 資料表及 `session.restored` event type migration 已套用 |
 | Migration 重複執行 | 已手動驗證 | 已套用的 migration 會被略過 |
 | 參加者查詢 API | 已手動驗證 | 可依條件查詢參加者 |
 | 姓名更換 API | 已手動驗證 | 姓名更新及更換歷程正確 |
